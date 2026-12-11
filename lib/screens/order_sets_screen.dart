@@ -105,7 +105,7 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Upload or paste your Doctor's Note. Orders are formatted using your Reference Vault files, and you can edit before saving.',
+                "Upload or paste your Doctor's Note. Orders are formatted using your Reference Vault files, and you can edit before saving.",
                 style: TextStyle(fontSize: 12),
               ),
               const SizedBox(height: 10),
