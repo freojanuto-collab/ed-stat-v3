@@ -1037,7 +1037,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                             fontWeight: FontWeight.w700, fontSize: 13),
                       ),
                       subtitle: const Text(
-                        'Written onto the Doctor's Order chart only when ticked',
+                        "Written onto the Doctor's Order chart only when ticked",
                         style: TextStyle(fontSize: 11),
                       ),
                     ),
