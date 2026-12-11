@@ -4,11 +4,12 @@ class DoctorOrderSet {
   final String category;
   final bool isEmergency;
   final String updatedAt;
-  final String triageCategory; // Red | Yellow | Green
+  final String triageCategory;
   final List<String> highRiskRedSigns;
   final Map<String, String> primarySurvey;
   final Map<String, String> secondarySurvey;
   final String workingImpression;
+  final String coManagement; // "Physician name, Service"
   final Map<String, String> admission;
   final Map<String, String> nursing;
   final List<String> ivFluids;
@@ -34,6 +35,7 @@ class DoctorOrderSet {
     required this.primarySurvey,
     required this.secondarySurvey,
     required this.workingImpression,
+    this.coManagement = '',
     required this.admission,
     required this.nursing,
     required this.ivFluids,
@@ -59,6 +61,7 @@ class DoctorOrderSet {
     Map<String, String>? primarySurvey,
     Map<String, String>? secondarySurvey,
     String? workingImpression,
+    String? coManagement,
     Map<String, String>? admission,
     Map<String, String>? nursing,
     List<String>? ivFluids,
@@ -80,15 +83,20 @@ class DoctorOrderSet {
       isEmergency: isEmergency ?? this.isEmergency,
       updatedAt: DateTime.now().toUtc().toIso8601String(),
       triageCategory: triageCategory ?? this.triageCategory,
-      highRiskRedSigns: highRiskRedSigns ?? List<String>.from(this.highRiskRedSigns),
-      primarySurvey: primarySurvey ?? Map<String, String>.from(this.primarySurvey),
-      secondarySurvey: secondarySurvey ?? Map<String, String>.from(this.secondarySurvey),
+      highRiskRedSigns:
+          highRiskRedSigns ?? List<String>.from(this.highRiskRedSigns),
+      primarySurvey:
+          primarySurvey ?? Map<String, String>.from(this.primarySurvey),
+      secondarySurvey:
+          secondarySurvey ?? Map<String, String>.from(this.secondarySurvey),
       workingImpression: workingImpression ?? this.workingImpression,
+      coManagement: coManagement ?? this.coManagement,
       admission: admission ?? Map<String, String>.from(this.admission),
       nursing: nursing ?? Map<String, String>.from(this.nursing),
       ivFluids: ivFluids ?? List<String>.from(this.ivFluids),
       labsSelected: labsSelected ?? List<String>.from(this.labsSelected),
-      statMedications: statMedications ?? List<String>.from(this.statMedications),
+      statMedications:
+          statMedications ?? List<String>.from(this.statMedications),
       maintenanceMedications:
           List<String>.from(this.maintenanceMedications),
       specialOrders: specialOrders ?? List<String>.from(this.specialOrders),
@@ -132,6 +140,7 @@ class DoctorOrderSet {
       primarySurvey: Map<String, String>.from(json['primary_survey'] ?? {}),
       secondarySurvey: secMap,
       workingImpression: json['working_impression'] ?? '',
+      coManagement: json['co_management'] ?? '',
       admission: Map<String, String>.from(json['admission'] ?? {}),
       nursing: Map<String, String>.from(json['nursing'] ?? {}),
       ivFluids: List<String>.from(json['iv_fluids'] ?? []),
@@ -160,6 +169,7 @@ class DoctorOrderSet {
         'primary_survey': primarySurvey,
         'secondary_survey': secondarySurvey,
         'working_impression': workingImpression,
+        'co_management': coManagement,
         'admission': admission,
         'nursing': nursing,
         'iv_fluids': ivFluids,

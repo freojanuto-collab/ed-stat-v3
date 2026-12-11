@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
+import '../models/medication_model.dart';
 import '../models/order_set_model.dart';
 import '../models/reference_chunk_model.dart';
 import 'local_db_service.dart';
@@ -33,7 +34,8 @@ class ReferenceRagService {
           id: uuid.v4(),
           sourceFileName: fileName,
           pageOrSection: 1,
-          content: 'PDF document "$fileName" indexed. (Note: Scanned image-only PDFs may require OCR text export for full keyword matching).',
+          content:
+              'PDF document "$fileName" indexed. (Scanned image-only PDFs may require OCR text export for full keyword matching).',
         ));
       }
     } else {
@@ -56,6 +58,14 @@ class ReferenceRagService {
     return chunks.length;
   }
 
+  static String extractTextFromBytes(Uint8List bytes, String fileName) {
+    if (fileName.toLowerCase().endsWith('.pdf')) {
+      final pages = _extractTextFromPdfBytes(bytes);
+      if (pages.isNotEmpty) return pages.join('\n\n');
+    }
+    return utf8.decode(bytes, allowMalformed: true);
+  }
+
   static List<String> _extractTextFromPdfBytes(Uint8List bytes) {
     final raw = latin1.decode(bytes, allowInvalid: true);
     final buffer = StringBuffer();
@@ -63,7 +73,8 @@ class ReferenceRagService {
     final btMatches = RegExp(r'BT(.*?)ET', dotAll: true).allMatches(raw);
     for (final block in btMatches) {
       final content = block.group(1) ?? '';
-      final strMatches = RegExp(r'\(([^()\\]*(?:\\.[^()\\]*)*)\)').allMatches(content);
+      final strMatches =
+          RegExp(r'\(([^()\\]*(?:\\.[^()\\]*)*)\)').allMatches(content);
       for (final m in strMatches) {
         final token = (m.group(1) ?? '')
             .replaceAll(r'\(', '(')
@@ -88,11 +99,11 @@ class ReferenceRagService {
     return pages;
   }
 
-  static Future<List<ReferenceChunk>> searchRelevantChunks(String diagnosis) async {
+  static Future<List<ReferenceChunk>> searchRelevantChunks(String queryText) async {
     final all = await LocalDbService.getReferenceChunks();
     if (all.isEmpty) return [];
 
-    final keywords = diagnosis
+    final keywords = queryText
         .toLowerCase()
         .split(RegExp(r'\W+'))
         .where((w) => w.length > 2)
@@ -109,7 +120,18 @@ class ReferenceRagService {
     }
 
     scored.sort((a, b) => b.value.compareTo(a.value));
-    return scored.take(6).map((e) => e.key).toList();
+    final top = scored.take(6).map((e) => e.key).toList();
+    return top.isNotEmpty ? top : all.take(4).toList();
+  }
+
+  static String _buildContextBlock(List<ReferenceChunk> chunks) {
+    final buf = StringBuffer();
+    for (final c in chunks) {
+      buf.writeln(
+          "--- [Source: ${c.sourceFileName}, Sec./p.${c.pageOrSection}] ---");
+      buf.writeln(c.content);
+    }
+    return buf.toString();
   }
 
   static Future<DoctorOrderSet> generateGroundedOrderFromDiagnosis({
@@ -118,87 +140,330 @@ class ReferenceRagService {
     required List<ReferenceChunk> retrievedChunks,
   }) async {
     if (retrievedChunks.isEmpty || geminiApiKey.trim().isEmpty) {
-      return DoctorOrderSet(
-        id: const Uuid().v4(),
+      return _fallbackOrderSet(
         title: diagnosis,
-        category: 'Emergency',
-        isEmergency: true,
-        updatedAt: DateTime.now().toUtc().toIso8601String(),
-        primarySurvey: {
-          'airway': 'Patent, self-maintained',
-          'breathing': 'RR ___ cpm, SpO2 ___%',
-          'circulation': 'HR ___ bpm, BP ___/___ mmHg',
-          'disability': 'GCS 15 (E4V5M6) | Pupils: 2-3mm EBRTL | RBS/CBG: ___ mg/dL',
-          'exposure': 'No acute trauma noted',
-        },
-        secondarySurvey: {
-          'symptoms': 'No matching reference files found in Vault for "$diagnosis". Upload PDFs or Notes first.',
-          'allergies': 'NKDA',
-          'medications': '',
-          'past_history': '',
-          'last_meal': '',
-          'events': '',
-        },
-        workingImpression: diagnosis,
-        admission: {
-          'consent': 'Patient seen and examined, please secure consent for admission and care.',
-          'service': 'Please admit under the service of Dr. ______________; inform AP once admitted.',
-          'disposition': 'ER / Ward / ICU',
-          'diet': 'NPO / Diet as tolerated',
-          'activity': 'Bed rest with bathroom privileges',
-        },
-        nursing: {
-          'o2_support': 'Hook to O2 support to maintain SpO2 >= 94%',
-          'vitals': 'Q1 hr',
-          'neuro_vs': 'Q1 hr',
-          'io_monitoring': 'Qshift',
-        },
-        ivFluids: ['Line 1: PNSS 1L to run at ___ cc/hr'],
-        labsSelected: ['CBC, PLATELET COUNT', '12 ECG', 'S. CREATININE', 'S. ELECTROLYTES (NA, K, CL)'],
-        statMedications: ['Not found in your uploaded references — verify manually'],
-        maintenanceMedications: ['Not found in your uploaded references — verify manually'],
-        specialOrders: ['Please inform Attending Physician once received at room and relay all results.'],
-        wof: 'Notify MD for hypotension, desaturation, or clinical deterioration.',
-        referrals: 'Refer to specialty service as indicated.',
+        noteDetail:
+            'Vault references or Gemini API key missing. Upload files in Ref Vault and enter API key to generate reference-grounded orders.',
       );
-    }
-
-    final contextBuffer = StringBuffer();
-    for (final chunk in retrievedChunks) {
-      contextBuffer.writeln("--- [Source: ${chunk.sourceFileName}, p./Sec.${chunk.pageOrSection}] ---");
-      contextBuffer.writeln(chunk.content);
     }
 
     const systemInstruction = """
 You are ED-STAT's strict clinical order-set formatter.
 CRITICAL ANTI-HALLUCINATION RULE:
 1. Build the Doctor's Order EXCLUSIVELY using facts, drug doses, fluids, and diagnostics explicitly written in the PROVIDED REFERENCE CONTEXT.
-2. Append the exact citation tag [Source: <file>, p.<page>] to every medication, fluid, and diagnostic order.
+2. Append [Source: <file>, p.<page>] to every medication, fluid, and diagnostic order.
 3. If a drug dose or intervention is NOT in the PROVIDED REFERENCE CONTEXT, write: "Not found in your uploaded references — verify manually". NEVER invent doses.
 4. Return ONLY valid JSON matching keys: title, category, is_emergency (bool), primary_survey (airway,breathing,circulation,disability,exposure), secondary_survey (symptoms,allergies,medications,past_history,last_meal,events), working_impression, admission (consent,service,disposition,diet,activity), nursing (o2_support,vitals,neuro_vs,io_monitoring), iv_fluids (list), labs_selected (list), stat_medications (list), maintenance_medications (list), special_orders (list), wof, referrals.
 """;
 
-    final response = await http.post(
-      Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$geminiApiKey'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        "system_instruction": {"parts": [{"text": systemInstruction}]},
-        "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"},
-        "contents": [
-          {
-            "parts": [
-              {"text": "DIAGNOSIS: $diagnosis\n\nPROVIDED REFERENCE CONTEXT:\n${contextBuffer.toString()}"}
-            ]
-          }
-        ]
-      }),
-    );
+    try {
+      final response = await http.post(
+        Uri.parse(
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$geminiApiKey'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          "system_instruction": {
+            "parts": [{"text": systemInstruction}]
+          },
+          "generationConfig": {
+            "temperature": 0.0,
+            "responseMimeType": "application/json"
+          },
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text":
+                      "DIAGNOSIS: $diagnosis\n\nPROVIDED REFERENCE CONTEXT:\n${_buildContextBlock(retrievedChunks)}"
+                }
+              ]
+            }
+          ]
+        }),
+      );
 
-    final decoded = jsonDecode(response.body);
-    final rawJsonText = decoded['candidates'][0]['content']['parts'][0]['text'] as String;
-    final parsed = Map<String, dynamic>.from(jsonDecode(rawJsonText));
-    parsed['id'] = const Uuid().v4();
-    parsed['updated_at'] = DateTime.now().toUtc().toIso8601String();
-    return DoctorOrderSet.fromJson(parsed);
+      final decoded = jsonDecode(response.body);
+      final rawJsonText =
+          decoded['candidates'][0]['content']['parts'][0]['text'] as String;
+      final parsed = Map<String, dynamic>.from(jsonDecode(rawJsonText));
+      parsed['id'] = const Uuid().v4();
+      parsed['updated_at'] = DateTime.now().toUtc().toIso8601String();
+      return DoctorOrderSet.fromJson(parsed);
+    } catch (_) {
+      return _fallbackOrderSet(
+        title: diagnosis,
+        noteDetail:
+            'Could not parse AI response from uploaded references. Review and edit manually before saving.',
+      );
+    }
+  }
+
+  /// Converts an uploaded or pasted Doctor's Note into ED-STAT's structured Doctor's Order
+  /// grounded in Reference Vault files so the physician can edit before saving.
+  static Future<DoctorOrderSet> generateGroundedOrderFromDoctorsNote({
+    required String geminiApiKey,
+    required String doctorsNoteText,
+    required List<ReferenceChunk> retrievedChunks,
+  }) async {
+    if (retrievedChunks.isEmpty || geminiApiKey.trim().isEmpty) {
+      return _fallbackOrderSet(
+        title: "Order from Doctor's Note",
+        noteDetail: doctorsNoteText.trim().isEmpty
+            ? 'Upload or paste a Doctor's Note and add Vault references + Gemini API key.'
+            : 'Extracted note summary: ${doctorsNoteText.trim()} (Add Vault references & Gemini API key for reference-grounded dosing).',
+      );
+    }
+
+    const systemInstruction = """
+You are ED-STAT's clinical note-to-order formatter.
+Convert the physician's DOCTOR'S NOTE into ED-STAT's structured Doctor's Order format.
+CRITICAL RULES:
+1. Extract clinical findings, history, and impression from the DOCTOR'S NOTE.
+2. Ground medication doses, fluids, and diagnostics strictly in PROVIDED REFERENCE CONTEXT and append [Source: <file>, p.<page>] whenever present in the Vault.
+3. If a dose or order is NOT in the PROVIDED REFERENCE CONTEXT, write: "Not found in your uploaded references — verify manually". NEVER invent doses.
+4. Return ONLY valid JSON matching keys: title, category, is_emergency (bool), primary_survey (airway,breathing,circulation,disability,exposure), secondary_survey (symptoms,allergies,medications,past_history,last_meal,events), working_impression, admission (consent,service,disposition,diet,activity), nursing (o2_support,vitals,neuro_vs,io_monitoring), iv_fluids (list), labs_selected (list), stat_medications (list), maintenance_medications (list), special_orders (list), wof, referrals.
+""";
+
+    try {
+      final response = await http.post(
+        Uri.parse(
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$geminiApiKey'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          "system_instruction": {
+            "parts": [{"text": systemInstruction}]
+          },
+          "generationConfig": {
+            "temperature": 0.0,
+            "responseMimeType": "application/json"
+          },
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text":
+                      "DOCTOR'S NOTE:\n$doctorsNoteText\n\nPROVIDED REFERENCE CONTEXT:\n${_buildContextBlock(retrievedChunks)}"
+                }
+              ]
+            }
+          ]
+        }),
+      );
+
+      final decoded = jsonDecode(response.body);
+      final rawJsonText =
+          decoded['candidates'][0]['content']['parts'][0]['text'] as String;
+      final parsed = Map<String, dynamic>.from(jsonDecode(rawJsonText));
+      parsed['id'] = const Uuid().v4();
+      parsed['updated_at'] = DateTime.now().toUtc().toIso8601String();
+      return DoctorOrderSet.fromJson(parsed);
+    } catch (_) {
+      return _fallbackOrderSet(
+        title: "Order from Doctor's Note",
+        noteDetail: doctorsNoteText,
+      );
+    }
+  }
+
+  /// Drafts a new medication entry using ONLY the uploaded Reference Vault documents.
+  static Future<CustomMedication?> draftMedicationFromVault({
+    required String geminiApiKey,
+    required String genericOrQuery,
+  }) async {
+    final chunks = await searchRelevantChunks(genericOrQuery);
+    if (chunks.isEmpty || geminiApiKey.trim().isEmpty) return null;
+
+    const sys = """
+Extract medication parameters strictly from the PROVIDED REFERENCE CONTEXT for the requested medication.
+Prioritize generic_name; leave brand_name empty "" if not specified.
+Return ONLY valid JSON with keys: generic_name, brand_name, age_group ("Pediatric"|"Adult"|"Both"), route ("Syrup/Suspension"|"IV Push/Infusion"|"Tablet/Capsule"), dose_value (num), dose_unit ("mg/kg/day"|"mg/kg/dose"), frequency (string), divides_per_day (int), max_daily_mg (num), stock_mg (num), stock_ml (num), is_emergency (bool), contraindications (list of strings), notes (string with [Source: <file>, p.<page>]).
+""";
+
+    try {
+      final res = await http.post(
+        Uri.parse(
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$geminiApiKey'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          "system_instruction": {
+            "parts": [{"text": sys}]
+          },
+          "generationConfig": {
+            "temperature": 0.0,
+            "responseMimeType": "application/json"
+          },
+          "contents": [
+            {
+              "parts": [
+                {
+                  "text":
+                      "MEDICATION: $genericOrQuery\n\nPROVIDED REFERENCE CONTEXT:\n${_buildContextBlock(chunks)}"
+                }
+              ]
+            }
+          ]
+        }),
+      );
+      final decoded = jsonDecode(res.body);
+      final rawText =
+          decoded['candidates'][0]['content']['parts'][0]['text'] as String;
+      final map = Map<String, dynamic>.from(jsonDecode(rawText));
+      map['id'] = const Uuid().v4();
+      map['updated_at'] = DateTime.now().toUtc().toIso8601String();
+      return CustomMedication.fromJson(map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Suggests weight-based or renal (eGFR / CKD / AKI) adjustments using Vault references + AI.
+  static Future<String> suggestWeightAndRenalAdjustments({
+    required DoctorOrderSet orderSet,
+    required double? weightKg,
+    required String ageSex,
+    String? geminiApiKey,
+  }) async {
+    final combinedText = [
+      orderSet.workingImpression,
+      orderSet.secondarySurvey['symptoms'] ?? '',
+      orderSet.secondarySurvey['past_history'] ?? '',
+      orderSet.secondarySurvey['medications'] ?? '',
+      ...orderSet.statMedications,
+      ...orderSet.maintenanceMedications,
+    ].join(' ');
+
+    final lower = combinedText.toLowerCase();
+    final hasRenalFlag = lower.contains('ckd') ||
+        lower.contains('aki') ||
+        lower.contains('kidney') ||
+        lower.contains('renal') ||
+        lower.contains('creatinine') ||
+        lower.contains('egfr') ||
+        lower.contains('dialysis');
+
+    final chunks = await searchRelevantChunks(
+        '$combinedText renal eGFR CKD AKI dose adjustment weight');
+
+    final vaultCitations = chunks
+        .map((c) => '[Source: ${c.sourceFileName}, p.${c.pageOrSection}]')
+        .toSet()
+        .join(', ');
+
+    final suggestions = <String>[];
+    if (weightKg == null || weightKg <= 0) {
+      suggestions.add(
+          'Weight missing: enter patient weight (kg) to verify weight-based doses and infusions.');
+    } else {
+      suggestions.add(
+          'Weight-based check (${weightKg} kg): confirm mg/kg or mcg/kg/min doses and adult max daily caps.');
+    }
+
+    if (hasRenalFlag) {
+      suggestions.add(
+          'Renal / CKD / AKI flag detected in history or impression: calculate eGFR / creatinine clearance and verify renally cleared drugs (e.g., beta-lactams, aminoglycosides, anticoagulants, contrast/NSAIDs) against uploaded references${vaultCitations.isNotEmpty ? " ($vaultCitations)" : ""}.');
+    }
+
+    if (geminiApiKey != null &&
+        geminiApiKey.trim().isNotEmpty &&
+        chunks.isNotEmpty) {
+      try {
+        final prompt = """
+Review the orders and history below strictly against the PROVIDED REFERENCE CONTEXT.
+Provide concise bullet points (max 4 bullets) on weight-based dosing and eGFR / CKD / AKI adjustments, citing [Source: <file>, p.<page>] when supported by the context.
+
+PATIENT WT: ${weightKg ?? 'unknown'} kg | AGE/SEX: $ageSex
+IMPRESSION & SAMPLE: ${orderSet.workingImpression} | PMH: ${orderSet.secondarySurvey['past_history'] ?? ''} | Sx: ${orderSet.secondarySurvey['symptoms'] ?? ''}
+ORDERS: ${[...orderSet.statMedications, ...orderSet.maintenanceMedications].join('; ')}
+
+PROVIDED REFERENCE CONTEXT:
+${_buildContextBlock(chunks)}
+""";
+        final res = await http.post(
+          Uri.parse(
+              'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey.trim()}'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            "generationConfig": {"temperature": 0.0},
+            "contents": [
+              {
+                "parts": [{"text": prompt}]
+              }
+            ]
+          }),
+        );
+        final decoded = jsonDecode(res.body);
+        final aiText =
+            (decoded['candidates'][0]['content']['parts'][0]['text'] as String?)
+                ?.trim();
+        if (aiText != null && aiText.isNotEmpty) {
+          suggestions.add('Reference & AI Adjustment Guidance:\n$aiText');
+        }
+      } catch (_) {}
+    }
+
+    return suggestions.join('\n• ');
+  }
+
+  static DoctorOrderSet _fallbackOrderSet({
+    required String title,
+    required String noteDetail,
+  }) {
+    return DoctorOrderSet(
+      id: const Uuid().v4(),
+      title: title,
+      category: 'Emergency',
+      isEmergency: true,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+      primarySurvey: {
+        'airway': 'Patent, self-maintained',
+        'breathing': 'RR ___ cpm, SpO2 ___%',
+        'circulation': 'HR ___ bpm, BP ___/___ mmHg',
+        'disability':
+            'GCS 15 (E4V5M6) | Pupils: 2-3mm EBRTL | RBS/CBG: ___ mg/dL',
+        'exposure': 'No acute trauma noted',
+      },
+      secondarySurvey: {
+        'symptoms': noteDetail,
+        'allergies': 'NKDA',
+        'medications': '',
+        'past_history': '',
+        'last_meal': '',
+        'events': '',
+      },
+      workingImpression: title,
+      admission: {
+        'consent':
+            'Patient seen and examined, please secure consent for admission and care.',
+        'service':
+            'Please admit under the service of Dr. ______________; inform AP once admitted.',
+        'disposition': 'ER / Ward / ICU',
+        'diet': 'NPO / Diet as tolerated',
+        'activity': 'Bed rest with bathroom privileges',
+      },
+      nursing: {
+        'o2_support': 'Hook to O2 support to maintain SpO2 >= 94%',
+        'vitals': 'Q1 hr',
+        'neuro_vs': 'Q1 hr',
+        'io_monitoring': 'Qshift',
+      },
+      ivFluids: ['Line 1: PNSS 1L to run at ___ cc/hr'],
+      labsSelected: [
+        'CBC, PLATELET COUNT',
+        '12 ECG',
+        'S. CREATININE',
+        'S. ELECTROLYTES (NA, K, CL)'
+      ],
+      statMedications: [
+        'Not found in your uploaded references — verify manually'
+      ],
+      maintenanceMedications: [
+        'Not found in your uploaded references — verify manually'
+      ],
+      specialOrders: [
+        'Please inform Attending Physician once received at room and relay all results.'
+      ],
+      wof: 'Notify MD for hypotension, desaturation, or clinical deterioration.',
+      referrals: 'Refer to specialty service as indicated.',
+    );
   }
 }

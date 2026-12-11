@@ -106,8 +106,23 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                         const SizedBox(height: 4),
                         ..._alerts.map((a) => Padding(
                               padding: const EdgeInsets.only(bottom: 3),
-                              child: Text('• ${a.title}: ${a.detail}',
-                                  style: const TextStyle(fontSize: 11.5)),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('• ${a.title}: ${a.detail}',
+                                      style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600)),
+                                  if (a.suggestedAdjustment.isNotEmpty)
+                                    Text(
+                                      '   Suggested adjustment: ${a.suggestedAdjustment}',
+                                      style: const TextStyle(
+                                          fontSize: 11,
+                                          color: ClinicalColors.normalGreen,
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                ],
+                              ),
                             )),
                       ],
                     ),

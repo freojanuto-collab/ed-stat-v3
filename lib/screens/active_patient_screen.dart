@@ -3,7 +3,9 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import '../models/order_set_model.dart';
 import '../models/saved_patient_order_model.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/local_db_service.dart';
+import '../services/reference_rag_service.dart';
 import '../theme/app_theme.dart';
 import 'manual_order_builder_screen.dart';
 import 'pdf_preview_screen.dart';
@@ -38,23 +40,37 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
   final _attendingEmCtrl = TextEditingController();
 
   final _customLabCtrl = TextEditingController();
+  final _customRedSignCtrl = TextEditingController();
+  final _coMgmtCtrl = TextEditingController();
   final _specialOrderFreeCtrl = TextEditingController();
   final _freeTypeOrderCtrl = TextEditingController();
   final _reassessmentCtrl = TextEditingController();
 
-  // Attending physician whom we admitted the patient informed about this case
   late TextEditingController _informedDrCtrl;
   late TextEditingController _informedTimeCtrl;
 
   bool _addAsStat = true;
+  bool _isWeightBasedOrder = false;
+  List<String> _rememberedMeds = [];
   String? _currentSavedPatientId;
 
-  final List<String> _whoHighRiskRedSigns = [
-    'Stridor / Respiratory distress / Cyanosis',
-    'Capillary refill >3s / Weak fast pulse / Heavy bleeding',
-    'Unresponsive / Active convulsions / Hypoglycaemia',
-    'Chest/Abdominal pain (>50y) or ECG ischaemia',
-    'Anticoagulated / Bleeding disorder / High-risk trauma',
+  // Individualized WHO High-Risk Red Signs
+  final List<String> _individualRedSigns = [
+    'Stridor',
+    'Respiratory distress',
+    'Central cyanosis',
+    'Capillary refill > 3 sec',
+    'Weak and fast pulse',
+    'Heavy bleeding',
+    'Unresponsive',
+    'Active convulsions',
+    'Hypoglycaemia',
+    'Chest pain (>50y)',
+    'Abdominal pain (>50y)',
+    'ECG acute ischaemia',
+    'On anticoagulation',
+    'Bleeding disorder',
+    'High-risk trauma',
   ];
 
   final List<String> _quickO2Checkboxes = [
@@ -91,7 +107,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
             ? timeOnlyStr
             : widget.orderSet!.attendingInformedTime);
     _reassessmentCtrl.text = widget.orderSet?.reassessmentNote ?? '';
+    _coMgmtCtrl.text = widget.orderSet?.coManagement ?? '';
     _loadPhysicianProfile();
+    _loadRememberedMeds();
     _syncFromSavedPatientIfAny();
   }
 
@@ -102,6 +120,11 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
         widget.orderSet?.id != oldWidget.orderSet?.id) {
       _syncFromSavedPatientIfAny();
     }
+  }
+
+  Future<void> _loadRememberedMeds() async {
+    final meds = await LocalDbService.getRememberedMedications();
+    if (mounted) setState(() => _rememberedMeds = meds);
   }
 
   void _syncFromSavedPatientIfAny() {
@@ -127,6 +150,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
             ? DateFormat('HH:mm').format(DateTime.now())
             : widget.orderSet!.attendingInformedTime;
     _reassessmentCtrl.text = widget.orderSet?.reassessmentNote ?? '';
+    _coMgmtCtrl.text = widget.orderSet?.coManagement ?? '';
   }
 
   Future<void> _loadPhysicianProfile() async {
@@ -223,6 +247,16 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
     widget.onOrderUpdated(widget.orderSet!.copyWith(highRiskRedSigns: list));
   }
 
+  void _addEncodedRedSign() {
+    if (widget.orderSet == null) return;
+    final custom = _customRedSignCtrl.text.trim();
+    if (custom.isEmpty) return;
+    final list = List<String>.from(widget.orderSet!.highRiskRedSigns);
+    if (!list.contains(custom)) list.add(custom);
+    _customRedSignCtrl.clear();
+    widget.onOrderUpdated(widget.orderSet!.copyWith(highRiskRedSigns: list));
+  }
+
   void _toggleMonitoringCheckbox(String item, bool checked) {
     if (widget.orderSet == null) return;
     final updated = widget.orderSet!.copyWith();
@@ -272,10 +306,25 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
     widget.onOrderUpdated(updated);
   }
 
-  void _addFreeTypeToActiveOrder() {
+  Future<void> _addMedLineToChart(String rawLine) async {
     if (widget.orderSet == null) return;
-    final line = _freeTypeOrderCtrl.text.trim();
+    String line = rawLine.trim();
     if (line.isEmpty) return;
+
+    // If weight-based is ticked and user entered a numeric dose before mg/kg/dose or mg/kg/day,
+    // convert into a dynamic `{WEIGHT*dose}` token so weight updates recalculate automatically.
+    if (_isWeightBasedOrder && !line.contains('{WEIGHT*')) {
+      final match = RegExp(r'(\d+(?:\.\d+)?)\s*(mg/kg/dose|mg/kg/day|mcg/kg/min)',
+              caseSensitive: false)
+          .firstMatch(line);
+      if (match != null) {
+        final factor = match.group(1)!;
+        line = line.replaceFirst(match.group(1)!, '{WEIGHT*$factor}');
+      }
+    }
+
+    await LocalDbService.rememberMedicationLine(line);
+    await _loadRememberedMeds();
 
     final updated = widget.orderSet!.copyWith();
     if (_addAsStat) {
@@ -283,15 +332,22 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
     } else {
       updated.maintenanceMedications.add(line);
     }
-    _freeTypeOrderCtrl.clear();
     widget.onOrderUpdated(updated);
   }
 
-  void _syncAttendingInformedState({bool? checked}) {
+  void _addFreeTypeToActiveOrder() async {
+    final text = _freeTypeOrderCtrl.text.trim();
+    if (text.isEmpty) return;
+    _freeTypeOrderCtrl.clear();
+    await _addMedLineToChart(text);
+  }
+
+  void _syncOrderFields({bool? checked}) {
     if (widget.orderSet == null) return;
     final isChecked = checked ?? widget.orderSet!.attendingInformedChecked;
     widget.onOrderUpdated(
       widget.orderSet!.copyWith(
+        coManagement: _coMgmtCtrl.text.trim(),
         attendingInformedChecked: isChecked,
         attendingInformedName: _informedDrCtrl.text.trim(),
         attendingInformedTime: _informedTimeCtrl.text.trim(),
@@ -300,9 +356,57 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
     );
   }
 
+  Future<void> _runWeightAndRenalRecheck() async {
+    if (widget.orderSet == null) return;
+    if (_weightKg == null || _weightKg! <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Weight (kg) is missing or invalid — enter weight to recheck weight-based doses.'),
+          backgroundColor: ClinicalColors.emergencyRed,
+        ),
+      );
+      return;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final key = prefs.getString('gemini_api_key') ?? '';
+    final guidance = await ReferenceRagService.suggestWeightAndRenalAdjustments(
+      orderSet: widget.orderSet!,
+      weightKg: _weightKg,
+      ageSex: _ageSexCtrl.text.trim(),
+      geminiApiKey: key,
+    );
+
+    if (!mounted) return;
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Weight & eGFR / Renal Recheck'),
+        content: SingleChildScrollView(
+          child: Text('• $guidance', style: const TextStyle(fontSize: 13)),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          FilledButton(
+            onPressed: () {
+              final updated = widget.orderSet!.copyWith();
+              updated.specialOrders.add('Recheck Note: $guidance');
+              widget.onOrderUpdated(updated);
+              Navigator.pop(ctx);
+            },
+            child: const Text('Append to Special Orders'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _openPdfPreview() async {
     if (widget.orderSet == null) return;
     final syncedOrder = widget.orderSet!.copyWith(
+      coManagement: _coMgmtCtrl.text.trim(),
       attendingInformedName: _informedDrCtrl.text.trim(),
       attendingInformedTime: _informedTimeCtrl.text.trim(),
       reassessmentNote: _reassessmentCtrl.text.trim(),
@@ -344,13 +448,17 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
     String w(String raw) => DoctorOrderSet.resolveWeightTokens(raw, _weightKg);
     final currentVitalsLower = (o.nursing['vitals'] ?? '').toLowerCase();
     final currentO2 = o.nursing['o2_support'] ?? '';
+    final extraRedSigns = o.highRiskRedSigns
+        .where((s) => !_individualRedSigns.contains(s))
+        .toList();
 
     return Column(
       children: [
         Container(
           padding: const EdgeInsets.all(10),
           decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: ClinicalColors.subtleBorder)),
+            border:
+                Border(bottom: BorderSide(color: ClinicalColors.subtleBorder)),
           ),
           child: Column(
             children: [
@@ -488,6 +596,16 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _coMgmtCtrl,
+                onChanged: (_) => _syncOrderFields(),
+                decoration: const InputDecoration(
+                  labelText: 'Co-management (Physician name, then service)',
+                  hintText: 'e.g., Dr. Santos — Cardiology / Nephrology',
+                  isDense: true,
+                ),
+              ),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -516,6 +634,12 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                     label: const Text('Save Chart'),
                   ),
                   const Spacer(),
+                  OutlinedButton.icon(
+                    onPressed: _runWeightAndRenalRecheck,
+                    icon: const Icon(Icons.fact_check_outlined, size: 17),
+                    label: const Text('Recheck Wt & eGFR'),
+                  ),
+                  const SizedBox(width: 8),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
                       backgroundColor: ClinicalColors.emergencyRed,
@@ -535,9 +659,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
           child: ListView(
             padding: const EdgeInsets.all(12),
             children: [
-              // WHO High-Risk Red Signs & Medico-Legal Triage Checkboxes
+              // Individualized High-Risk Red Signs Checkboxes + Custom Encoder
               _MinimalSectionCard(
-                title: 'HIGH-RISK RED SIGNS & TRIAGE (LITIGATION SAFEGUARD)',
+                title: 'HIGH-RISK RED SIGNS (INDIVIDUALIZED + ENCODE CUSTOM)',
                 accent: ClinicalColors.emergencyRed,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -557,11 +681,14 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                         );
                       }).toList(),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,
                       runSpacing: 4,
-                      children: _whoHighRiskRedSigns.map((sign) {
+                      children: [
+                        ..._individualRedSigns,
+                        ...extraRedSigns,
+                      ].map((sign) {
                         final active = o.highRiskRedSigns.contains(sign);
                         return FilterChip(
                           label: Text(sign, style: const TextStyle(fontSize: 11)),
@@ -572,6 +699,29 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                           onSelected: (v) => _toggleRedSign(sign, v),
                         );
                       }).toList(),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _customRedSignCtrl,
+                            decoration: const InputDecoration(
+                              hintText: 'Encode custom high-risk sign...',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: ClinicalColors.emergencyRed,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: _addEncodedRedSign,
+                          child: const Text('+ Add Sign'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -587,11 +737,19 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                   children: [
                     Text('Working Impression: ${o.workingImpression}',
                         style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (o.coManagement.trim().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text('Co-Management: ${o.coManagement}',
+                            style: const TextStyle(fontWeight: FontWeight.w600)),
+                      ),
                     const SizedBox(height: 4),
                     Text('A (Airway): ${o.primarySurvey['airway'] ?? ''}'),
                     Text('B (Breathing): ${o.primarySurvey['breathing'] ?? ''}'),
-                    Text('C (Circulation): ${o.primarySurvey['circulation'] ?? ''}'),
-                    Text('D (Disability): ${o.primarySurvey['disability'] ?? ''}'),
+                    Text(
+                        'C (Circulation): ${o.primarySurvey['circulation'] ?? ''}'),
+                    Text(
+                        'D (Disability): ${o.primarySurvey['disability'] ?? ''}'),
                     Text('E (Exposure): ${o.primarySurvey['exposure'] ?? ''}'),
                     const Divider(height: 14),
                     Text(
@@ -608,8 +766,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('O2 Support:',
-                        style:
-                            TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 12)),
                     const SizedBox(height: 4),
                     Wrap(
                       spacing: 6,
@@ -617,7 +775,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                       children: _quickO2Checkboxes.map((opt) {
                         final selected = currentO2 == opt;
                         return FilterChip(
-                          label: Text(opt, style: const TextStyle(fontSize: 11.5)),
+                          label:
+                              Text(opt, style: const TextStyle(fontSize: 11.5)),
                           selected: selected,
                           onSelected: (_) => _selectO2Checkbox(opt),
                         );
@@ -625,8 +784,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                     ),
                     const SizedBox(height: 8),
                     const Text('Monitoring & I&O:',
-                        style:
-                            TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 12)),
                     const SizedBox(height: 4),
                     Wrap(
                       spacing: 6,
@@ -635,7 +794,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                         final selected =
                             currentVitalsLower.contains(opt.toLowerCase());
                         return FilterChip(
-                          label: Text(opt, style: const TextStyle(fontSize: 11.5)),
+                          label:
+                              Text(opt, style: const TextStyle(fontSize: 11.5)),
                           selected: selected,
                           onSelected: (v) => _toggleMonitoringCheckbox(opt, v),
                         );
@@ -680,8 +840,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                       runSpacing: 4,
                       children: o.labsSelected
                           .map((lab) => InputChip(
-                                label:
-                                    Text(lab, style: const TextStyle(fontSize: 12)),
+                                label: Text(lab,
+                                    style: const TextStyle(fontSize: 12)),
                                 onDeleted: () {
                                   final updated = o.copyWith();
                                   updated.labsSelected.remove(lab);
@@ -694,27 +854,49 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                 ),
               ),
 
+              // Medications with Remembered Autofill & Weight-Based Option
               _MinimalSectionCard(
-                title: 'MEDICATIONS & IV FLUIDS',
+                title: 'MEDICATIONS & IV FLUIDS (AUTOFILL + WEIGHT-BASED)',
                 accent: ClinicalColors.emergencyRed,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (_rememberedMeds.isNotEmpty) ...[
+                      const Text('Autofill Previously Encoded Medications:',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 11.5)),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: _rememberedMeds.take(10).map((rem) {
+                          return ActionChip(
+                            label: Text('Autofill: ${w(rem)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11)),
+                            onPressed: () => _addMedLineToChart(rem),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     Row(
                       children: [
                         Expanded(
                           child: TextField(
                             controller: _freeTypeOrderCtrl,
                             decoration: const InputDecoration(
-                              hintText: 'Type STAT or Maintenance order line...',
+                              hintText:
+                                  'Generic name (+ optional brand), dose & frequency...',
                               isDense: true,
                             ),
                           ),
                         ),
                         const SizedBox(width: 6),
                         ChoiceChip(
-                          label:
-                              const Text('STAT', style: TextStyle(fontSize: 11.5)),
+                          label: const Text('STAT',
+                              style: TextStyle(fontSize: 11.5)),
                           selected: _addAsStat,
                           onSelected: (_) => setState(() => _addAsStat = true),
                         ),
@@ -732,7 +914,18 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: _isWeightBasedOrder,
+                      onChanged: (v) =>
+                          setState(() => _isWeightBasedOrder = v ?? false),
+                      title: const Text(
+                        'Weight-based medication (auto-scales with patient weight in kg)',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     const Text('STAT / Emergency Medications:',
                         style: TextStyle(
                             fontWeight: FontWeight.w700,
@@ -806,9 +999,10 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                     TextField(
                       controller: _reassessmentCtrl,
                       maxLines: 2,
-                      onChanged: (_) => _syncAttendingInformedState(),
+                      onChanged: (_) => _syncOrderFields(),
                       decoration: const InputDecoration(
-                        labelText: 'Reassessment / Repeat Vitals & Clinical Response',
+                        labelText:
+                            'Reassessment / Repeat Vitals & Clinical Response',
                         hintText:
                             'e.g., Repeat BP 124/78, HR 82, SpO2 98% on NC 3 LPM, pain 2/10...',
                         isDense: true,
@@ -823,7 +1017,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                 ),
               ),
 
-              // End of Doctor's Order Checkbox: Attending Physician Informed
+              // Only writes to printed/previewed chart if ticked:
+              // "Attending Physician Dr. (Name) informed at (Time)"
               _MinimalSectionCard(
                 title: 'ATTENDING PHYSICIAN NOTIFICATION (END OF ORDER)',
                 accent: ClinicalColors.normalGreen,
@@ -835,11 +1030,15 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                       activeColor: ClinicalColors.normalGreen,
                       value: o.attendingInformedChecked,
                       onChanged: (val) =>
-                          _syncAttendingInformedState(checked: val ?? false),
+                          _syncOrderFields(checked: val ?? false),
                       title: const Text(
-                        'Attending physician whom we admitted the patient informed about this case',
+                        'Attending Physician Dr. (Name) informed at (Time)',
                         style: TextStyle(
                             fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                      subtitle: const Text(
+                        'Written onto the Doctor's Order chart only when ticked',
+                        style: TextStyle(fontSize: 11),
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -849,10 +1048,10 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                           flex: 3,
                           child: TextField(
                             controller: _informedDrCtrl,
-                            onChanged: (_) => _syncAttendingInformedState(),
+                            onChanged: (_) => _syncOrderFields(),
                             decoration: const InputDecoration(
-                              labelText: 'Dr. (Attending Physician Informed)',
-                              hintText: 'e.g., Santos / Hega / Dela Cruz',
+                              labelText: 'Dr. (Name)',
+                              hintText: 'e.g., Santos',
                               isDense: true,
                             ),
                           ),
@@ -862,7 +1061,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                           flex: 2,
                           child: TextField(
                             controller: _informedTimeCtrl,
-                            onChanged: (_) => _syncAttendingInformedState(),
+                            onChanged: (_) => _syncOrderFields(),
                             decoration: InputDecoration(
                               labelText: 'At (Time)',
                               hintText: 'HH:mm',
@@ -873,7 +1072,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                                 onPressed: () {
                                   _informedTimeCtrl.text =
                                       DateFormat('HH:mm').format(DateTime.now());
-                                  _syncAttendingInformedState();
+                                  _syncOrderFields();
                                 },
                               ),
                             ),

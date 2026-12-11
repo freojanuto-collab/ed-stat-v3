@@ -12,6 +12,7 @@ class LocalDbService {
   static const String _patientOrdersKey = 'edstat_saved_patient_orders_v5';
   static const String _medsKey = 'edstat_medications_v5';
   static const String _refsKey = 'edstat_reference_chunks_v5';
+  static const String _autofillMedsKey = 'edstat_remembered_med_lines_v1';
 
   static const String _docNameKey = 'edstat_doctor_name';
   static const String _docLicenseKey = 'edstat_doctor_license';
@@ -36,6 +37,25 @@ class LocalDbService {
     await prefs.setString(_docLicenseKey, licenseNo);
     await prefs.setString(_attendingEmKey, attendingEm);
     GoogleDriveSyncService.instance.pushToDriveNow();
+  }
+
+  // Remembered encoded medication order lines for autofill
+  static Future<List<String>> getRememberedMedications() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getStringList(_autofillMedsKey) ?? [];
+  }
+
+  static Future<void> rememberMedicationLine(String orderLine) async {
+    final clean = orderLine.trim();
+    if (clean.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getStringList(_autofillMedsKey) ?? [];
+    existing.removeWhere((e) => e.toLowerCase() == clean.toLowerCase());
+    existing.insert(0, clean);
+    if (existing.length > 40) {
+      existing.removeRange(40, existing.length);
+    }
+    await prefs.setStringList(_autofillMedsKey, existing);
   }
 
   // Saved Per-Patient Orders (Chart Registry)
@@ -75,7 +95,8 @@ class LocalDbService {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_orderSetsKey);
     if (raw == null) {
-      final seedStr = await rootBundle.loadString('assets/seed/default_order_sets.json');
+      final seedStr =
+          await rootBundle.loadString('assets/seed/default_order_sets.json');
       final List decodedSeed = jsonDecode(seedStr);
       final sets = decodedSeed.map((e) => DoctorOrderSet.fromJson(e)).toList();
       await saveOrderSets(sets, syncCloud: false);
@@ -85,9 +106,11 @@ class LocalDbService {
     return decoded.map((e) => DoctorOrderSet.fromJson(e)).toList();
   }
 
-  static Future<void> saveOrderSets(List<DoctorOrderSet> list, {bool syncCloud = true}) async {
+  static Future<void> saveOrderSets(List<DoctorOrderSet> list,
+      {bool syncCloud = true}) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_orderSetsKey, jsonEncode(list.map((e) => e.toJson()).toList()));
+    await prefs.setString(
+        _orderSetsKey, jsonEncode(list.map((e) => e.toJson()).toList()));
     if (syncCloud) {
       await GoogleDriveSyncService.instance.pushToDriveNow();
     }
@@ -110,14 +133,16 @@ class LocalDbService {
     await saveOrderSets(list, syncCloud: true);
   }
 
-  // Reference Medications
+  // Predetermined & Custom Medications (Create, Edit, Delete)
   static Future<List<CustomMedication>> getMedications() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_medsKey);
     if (raw == null) {
-      final seedStr = await rootBundle.loadString('assets/seed/default_medications.json');
+      final seedStr =
+          await rootBundle.loadString('assets/seed/default_medications.json');
       final List decodedSeed = jsonDecode(seedStr);
-      final meds = decodedSeed.map((e) => CustomMedication.fromJson(e)).toList();
+      final meds =
+          decodedSeed.map((e) => CustomMedication.fromJson(e)).toList();
       await saveMedications(meds, syncCloud: false);
       return meds;
     }
@@ -125,17 +150,32 @@ class LocalDbService {
     return decoded.map((e) => CustomMedication.fromJson(e)).toList();
   }
 
-  static Future<void> saveMedications(List<CustomMedication> list, {bool syncCloud = true}) async {
+  static Future<void> saveMedications(List<CustomMedication> list,
+      {bool syncCloud = true}) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_medsKey, jsonEncode(list.map((e) => e.toJson()).toList()));
+    await prefs.setString(
+        _medsKey, jsonEncode(list.map((e) => e.toJson()).toList()));
     if (syncCloud) {
       await GoogleDriveSyncService.instance.pushToDriveNow();
     }
   }
 
-  static Future<void> addMedication(CustomMedication med) async {
+  static Future<void> upsertMedication(CustomMedication med) async {
     final list = await getMedications();
-    list.insert(0, med);
+    final idx = list.indexWhere((e) => e.id == med.id);
+    if (idx >= 0) {
+      list[idx] = med;
+    } else {
+      list.insert(0, med);
+    }
+    await saveMedications(list, syncCloud: true);
+  }
+
+  static Future<void> addMedication(CustomMedication med) => upsertMedication(med);
+
+  static Future<void> deleteMedication(String id) async {
+    final list = await getMedications();
+    list.removeWhere((e) => e.id == id);
     await saveMedications(list, syncCloud: true);
   }
 
@@ -152,7 +192,8 @@ class LocalDbService {
     final existing = await getReferenceChunks();
     existing.addAll(newChunks);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_refsKey, jsonEncode(existing.map((e) => e.toJson()).toList()));
+    await prefs.setString(
+        _refsKey, jsonEncode(existing.map((e) => e.toJson()).toList()));
     await GoogleDriveSyncService.instance.pushToDriveNow();
   }
 
@@ -160,7 +201,8 @@ class LocalDbService {
     final existing = await getReferenceChunks();
     existing.removeWhere((e) => e.sourceFileName == fileName);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_refsKey, jsonEncode(existing.map((e) => e.toJson()).toList()));
+    await prefs.setString(
+        _refsKey, jsonEncode(existing.map((e) => e.toJson()).toList()));
     await GoogleDriveSyncService.instance.pushToDriveNow();
   }
 
@@ -170,9 +212,11 @@ class LocalDbService {
     final meds = await getMedications();
     final refs = await getReferenceChunks();
     final prof = await getPhysicianProfile();
+    final remembered = await getRememberedMedications();
     return jsonEncode({
       'exported_at': DateTime.now().toUtc().toIso8601String(),
       'physician_profile': prof,
+      'remembered_medications': remembered,
       'patient_orders': patients.map((e) => e.toJson()).toList(),
       'order_sets': sets.map((e) => e.toJson()).toList(),
       'medications': meds.map((e) => e.toJson()).toList(),
@@ -186,12 +230,18 @@ class LocalDbService {
 
     if (data['physician_profile'] is Map) {
       final prof = Map<String, dynamic>.from(data['physician_profile']);
-      await prefs.setString(_docNameKey, prof['doctor_name'] ?? 'FREOMEL RYAN E. JANUTO, MD');
+      await prefs.setString(
+          _docNameKey, prof['doctor_name'] ?? 'FREOMEL RYAN E. JANUTO, MD');
       await prefs.setString(_docLicenseKey, prof['license_no'] ?? '145966');
       await prefs.setString(_attendingEmKey, prof['attending_em'] ?? '');
     }
+    if (data['remembered_medications'] is List) {
+      await prefs.setStringList(_autofillMedsKey,
+          List<String>.from(data['remembered_medications']));
+    }
     if (data['patient_orders'] is List) {
-      await prefs.setString(_patientOrdersKey, jsonEncode(data['patient_orders']));
+      await prefs.setString(
+          _patientOrdersKey, jsonEncode(data['patient_orders']));
     }
     if (data['order_sets'] is List) {
       await prefs.setString(_orderSetsKey, jsonEncode(data['order_sets']));

@@ -18,7 +18,7 @@ class DoctorsOrderPdfService {
   }) async {
     final pdf = pw.Document();
     String w(String raw) => DoctorOrderSet.resolveWeightTokens(raw, weightKg);
-    final mark = orderSet.attendingInformedChecked ? "[X]" : "[ ]";
+
     final infName = orderSet.attendingInformedName.trim().isEmpty
         ? "______________________"
         : orderSet.attendingInformedName.trim();
@@ -87,6 +87,12 @@ class DoctorsOrderPdfService {
                     style: pw.TextStyle(
                         fontSize: 8.5, fontWeight: pw.FontWeight.bold),
                   ),
+                ],
+                if (orderSet.coManagement.trim().isNotEmpty) ...[
+                  pw.SizedBox(height: 3),
+                  pw.Text("CO-MANAGEMENT: ${orderSet.coManagement.trim()}",
+                      style: pw.TextStyle(
+                          fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
                 ],
                 if (attendingEmPhysician.trim().isNotEmpty) ...[
                   pw.SizedBox(height: 3),
@@ -197,6 +203,12 @@ class DoctorsOrderPdfService {
                         pw.Text(orderSet.admission['service'] ?? '',
                             style: pw.TextStyle(
                                 fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
+                        if (orderSet.coManagement.trim().isNotEmpty)
+                          pw.Text(
+                              "CO-MANAGEMENT: ${orderSet.coManagement.trim()}",
+                              style: pw.TextStyle(
+                                  fontSize: 8.5,
+                                  fontWeight: pw.FontWeight.bold)),
                         pw.Text(
                             "DISPOSITION: ${orderSet.admission['disposition'] ?? ''}",
                             style: const pw.TextStyle(fontSize: 8.5)),
@@ -255,19 +267,14 @@ class DoctorsOrderPdfService {
                                 fontSize: 8, fontWeight: pw.FontWeight.bold)),
                         pw.Text("REFER: ${orderSet.referrals}",
                             style: const pw.TextStyle(fontSize: 8)),
-                        pw.SizedBox(height: 8),
-                        pw.Container(
-                          padding: const pw.EdgeInsets.all(5),
-                          decoration: pw.BoxDecoration(
-                            border: pw.Border.all(
-                                color: PdfColors.black, width: 0.7),
-                          ),
-                          child: pw.Text(
-                            "$mark Attending physician whom we admitted the patient informed about this case: Dr. $infName at $infTime",
+                        if (orderSet.attendingInformedChecked) ...[
+                          pw.SizedBox(height: 8),
+                          pw.Text(
+                            "Attending Physician Dr. $infName informed at $infTime",
                             style: pw.TextStyle(
                                 fontSize: 8.5, fontWeight: pw.FontWeight.bold),
                           ),
-                        ),
+                        ],
                         pw.SizedBox(height: 14),
                         pw.Row(
                           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,

@@ -1,7 +1,7 @@
 name: ed_stat
 description: ED-STAT - Minimalist Emergency Department Orders, Dosing & Google Drive Cloud Sync
 publish_to: 'none'
-version: 3.4.0+1
+version: 3.7.0+1
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
