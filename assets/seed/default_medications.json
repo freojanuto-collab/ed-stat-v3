@@ -1,0 +1,214 @@
+[
+  {
+    "id": "med_001",
+    "generic_name": "Ampicillin-Sulbactam",
+    "brand_name": "Unasyn",
+    "age_group": "Pediatric",
+    "route": "IV Push/Infusion",
+    "dose_value": 100.0,
+    "dose_unit": "mg/kg/day",
+    "frequency": "QID (q6h)",
+    "divides_per_day": 4,
+    "max_daily_mg": 8000.0,
+    "stock_mg": 750.0,
+    "stock_ml": 5.0,
+    "diluent": "PNSS",
+    "is_emergency": true,
+    "contraindications": [
+      "Penicillin allergy",
+      "History of cholestatic jaundice with ampicillin-sulbactam"
+    ],
+    "notes": "Reference: JAUOD / POLBOS sheets (100 mg/kg/day \u00f7 4 q6h IV ANST)."
+  },
+  {
+    "id": "med_002",
+    "generic_name": "Paracetamol (IV)",
+    "brand_name": "Perfalgan / Febrinil",
+    "age_group": "Pediatric",
+    "route": "IV Push/Infusion",
+    "dose_value": 10.0,
+    "dose_unit": "mg/kg/dose",
+    "frequency": "q4h PRN",
+    "divides_per_day": 1,
+    "max_daily_mg": 4000.0,
+    "stock_mg": 300.0,
+    "stock_ml": 2.0,
+    "diluent": "PNSS",
+    "is_emergency": false,
+    "contraindications": [
+      "Severe hepatic impairment / acute liver failure",
+      "Max daily dose > 4,000 mg/day (Adult) or > 75 mg/kg/day (Pedia)"
+    ],
+    "notes": "Reference: JAUOD / POLBOS sheets (10 mg/kg/dose IV q4h PRN fever/pain; Adult: 300-600 mg IV)."
+  },
+  {
+    "id": "med_003",
+    "generic_name": "Diazepam (IV Seizure)",
+    "brand_name": "Valium",
+    "age_group": "Pediatric",
+    "route": "IV Push/Infusion",
+    "dose_value": 0.3,
+    "dose_unit": "mg/kg/dose",
+    "frequency": "STAT PRN Seizure",
+    "divides_per_day": 1,
+    "max_daily_mg": 10.0,
+    "stock_mg": 10.0,
+    "stock_ml": 2.0,
+    "diluent": "Slow IV Push",
+    "is_emergency": true,
+    "contraindications": [
+      "Severe respiratory depression",
+      "Acute narrow-angle glaucoma",
+      "Myasthenia gravis"
+    ],
+    "notes": "Reference: POLBOS sheet (0.3 mg/kg/dose slow IV push using 5 mg/mL ampule)."
+  },
+  {
+    "id": "med_004",
+    "generic_name": "Ceftriaxone",
+    "brand_name": "Rocephin",
+    "age_group": "Both",
+    "route": "IV Push/Infusion",
+    "dose_value": 50.0,
+    "dose_unit": "mg/kg/dose",
+    "frequency": "OD (q24h)",
+    "divides_per_day": 1,
+    "max_daily_mg": 4000.0,
+    "stock_mg": 1000.0,
+    "stock_ml": 10.0,
+    "diluent": "PNSS or D5W",
+    "is_emergency": false,
+    "contraindications": [
+      "Cephalosporin anaphylaxis",
+      "Hyperbilirubinemic neonates / concurrent IV calcium in neonates"
+    ],
+    "notes": "Reference: MAPAYO / LANZADERAS / ORBISO sheets (Adult: 2 g IV q24h)."
+  },
+  {
+    "id": "med_005",
+    "generic_name": "Norepinephrine (Double Strength)",
+    "brand_name": "8mg + 92cc PNSS (80 mcg/mL)",
+    "age_group": "Adult",
+    "route": "Continuous Drip",
+    "dose_value": 0.15,
+    "dose_unit": "mcg/kg/min",
+    "frequency": "Start 8 cc/hr, uptitrate 3 cc/hr q15m (Max 21 cc/hr)",
+    "divides_per_day": 1,
+    "max_daily_mg": 50.0,
+    "stock_mg": 8.0,
+    "stock_ml": 100.0,
+    "diluent": "PNSS (92 cc)",
+    "is_emergency": true,
+    "contraindications": [
+      "Uncorrected hypovolemia (give fluid bolus first)",
+      "Peripheral extravasation risk"
+    ],
+    "notes": "Reference: LANZADERAS / Septic Shock sheet: 8mg + 92cc PNSS to run 8cc/hr, uptitrate 3cc/hr q15min to maintain BP > 90/60mmHg; max 21cc/hr."
+  },
+  {
+    "id": "med_006",
+    "generic_name": "Norepinephrine (Single Strength)",
+    "brand_name": "4mg + 45cc PNSS (80 mcg/mL)",
+    "age_group": "Both",
+    "route": "Continuous Drip",
+    "dose_value": 0.05,
+    "dose_unit": "mcg/kg/min",
+    "frequency": "Start 2 cc/hr (0.05 MKD), uptitrate 2 cc/hr q15m",
+    "divides_per_day": 1,
+    "max_daily_mg": 50.0,
+    "stock_mg": 4.0,
+    "stock_ml": 50.0,
+    "diluent": "PNSS (45 cc)",
+    "is_emergency": true,
+    "contraindications": [
+      "Uncorrected hypovolemia",
+      "Mesenteric or peripheral vascular thrombosis"
+    ],
+    "notes": "Reference: NAVARRA sheet: 4mg + 45cc PNSS to start at 2cc/hr (0.05MKD), uptitrate 2cc/hr q15min to maintain MAP > 65mmHg or SBP > 90mmHg."
+  },
+  {
+    "id": "med_007",
+    "generic_name": "Nitroglycerine Drip",
+    "brand_name": "10mg + 90cc PNSS (100 mcg/mL)",
+    "age_group": "Adult",
+    "route": "Continuous Drip",
+    "dose_value": 0.5,
+    "dose_unit": "mcg/kg/min",
+    "frequency": "Start 16 cc/hr, uptitrate 3 cc/hr q30m (Max 150 cc/hr)",
+    "divides_per_day": 1,
+    "max_daily_mg": 50.0,
+    "stock_mg": 10.0,
+    "stock_ml": 100.0,
+    "diluent": "PNSS (90 cc)",
+    "is_emergency": true,
+    "contraindications": [
+      "SBP < 100 mmHg (or >30 mmHg drop)",
+      "Right Ventricular Infarction (Inferior MI + V4R)",
+      "Recent PDE-5 inhibitor use (24-48h)"
+    ],
+    "notes": "Reference: ORBISO sheet: 10mg + 90cc PNSS start at 16cc/hr (0.5), uptitrate 3cc/hr q30min to SBP < 150mmHg; max 150cc/hr; HOLD if SBP < 100mmHg."
+  },
+  {
+    "id": "med_008",
+    "generic_name": "Octreotide Drip",
+    "brand_name": "500mcg + D5W to 100cc (5 mcg/mL)",
+    "age_group": "Adult",
+    "route": "Continuous Drip",
+    "dose_value": 25.0,
+    "dose_unit": "mcg/hr",
+    "frequency": "50mcg IV LD, then 5 cc/hr (25 mcg/hr)",
+    "divides_per_day": 1,
+    "max_daily_mg": 5.0,
+    "stock_mg": 500.0,
+    "stock_ml": 100.0,
+    "diluent": "D5W (to 100 cc)",
+    "is_emergency": true,
+    "contraindications": [
+      "Hypersensitivity to octreotide",
+      "Monitor for bradycardia and dysglycemia"
+    ],
+    "notes": "Reference: MACASAMPON sheet: 50mcg + 10cc PNSS slow IV push (LD), then 500mcg + equal D5W to make 100cc solution at 5cc/hr (25mcg/hr)."
+  },
+  {
+    "id": "med_009",
+    "generic_name": "Nicardipine Drip",
+    "brand_name": "10mg + 100cc PNSS (0.1 mg/mL)",
+    "age_group": "Adult",
+    "route": "Continuous Drip",
+    "dose_value": 5.0,
+    "dose_unit": "mg/hr",
+    "frequency": "Start 50 cc/hr (5 mg/hr), titrate 2.5 mg/hr q5-15m",
+    "divides_per_day": 1,
+    "max_daily_mg": 15.0,
+    "stock_mg": 10.0,
+    "stock_ml": 100.0,
+    "diluent": "PNSS (100 cc)",
+    "is_emergency": true,
+    "contraindications": [
+      "Advanced aortic stenosis",
+      "Acute ischemic stroke below antihypertensive threshold"
+    ],
+    "notes": "Reference: MAHINAY / Drips sheet: 2mg IV push stat PRN, then 10mg in 100cc PNSS start at 50cc/hr (5mg/hr)."
+  },
+  {
+    "id": "med_010",
+    "generic_name": "Amoxicillin (Pediatric Syrup)",
+    "brand_name": "Himox / Amoxil 250mg/5mL",
+    "age_group": "Pediatric",
+    "route": "Syrup/Suspension",
+    "dose_value": 45.0,
+    "dose_unit": "mg/kg/day",
+    "frequency": "BID (q12h)",
+    "divides_per_day": 2,
+    "max_daily_mg": 3000.0,
+    "stock_mg": 250.0,
+    "stock_ml": 5.0,
+    "diluent": "PO",
+    "is_emergency": false,
+    "contraindications": [
+      "Penicillin allergy",
+      "Infectious mononucleosis"
+    ],
+    "notes": "Standard pediatric dosing: 45 mg/kg/day \u00f7 BID (or 80-90 mg/kg/day for CAP/AOM)."
+  }
+]

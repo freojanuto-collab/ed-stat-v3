@@ -1,0 +1,203 @@
+[
+  {
+    "id": "seed_stemi_001",
+    "title": "Acute ST-Elevation Myocardial Infarction (STEMI)",
+    "category": "Emergency",
+    "is_emergency": true,
+    "updated_at": "2026-12-11T00:00:00Z",
+    "primary_survey": {
+      "airway": "Patent, self-maintained, no stridor/secretions",
+      "breathing": "Tachypneic, clear breath sounds, SpO2 ___% on Room Air",
+      "circulation": "HR ___ bpm, BP ___/___ mmHg, ST-Elevation in ____",
+      "disability": "GCS 15 (E4V5M6) | Pupils: 2-3mm EBRTL | RBS/CBG: ___ mg/dL",
+      "exposure": "No active bleeding, warm extremities"
+    },
+    "secondary_survey": {
+      "symptoms": "Crushing retrosternal chest pain radiating to left arm/jaw, diaphoresis",
+      "allergies": "No known drug allergies (NKDA)",
+      "medications": "None / Specify home maintenance meds",
+      "past_history": "Hypertension, Dyslipidemia, Smoking",
+      "last_meal": "___ hrs ago",
+      "events": "Sudden chest pain onset ___ hrs ago; Fibrinolysis Contraindications: None"
+    },
+    "working_impression": "Acute ST-Elevation Myocardial Infarction (STEMI)",
+    "admission": {
+      "consent": "Patient seen and examined, please secure consent for admission and care.",
+      "service": "Please admit under the service of Dr. ______________ (Cardiology); inform AP once admitted.",
+      "disposition": "Cardiac Catheterization Lab (Code STEMI) or CCU [Goal FMC-to-Device <= 90 min]",
+      "diet": "NPO except medications in anticipation of catheterization",
+      "activity": "Complete bed rest without bathroom privileges; moderate high back rest; bedside commode/bedpan"
+    },
+    "nursing": {
+      "o2_support": "O2 ONLY if SpO2 < 94% or dyspneic (NC 2-4 LPM)",
+      "vitals": "Q15 min + Hook to Cardiac Monitor + Apply Defibrillator Pads",
+      "neuro_vs": "Q1 hr",
+      "io_monitoring": "Qshift"
+    },
+    "iv_fluids": [
+      "Line 1: 1L PNSS Saline Lock / TKO (If RV Infarction [Inferior MI + V4R] or SBP <90: 0.9% NaCl 500 mL - 1 L bolus)",
+      "Line 2 (If Fibrinolysis): Shift mainline to D5W 250 mL to run at 40 cc/hr"
+    ],
+    "labs_selected": [
+      "12 ECG (STAT within 10 min)",
+      "TROP 1 (High Sensitivity)",
+      "CBC, PLATELET COUNT",
+      "BLOOD TYPING",
+      "S. CREATININE",
+      "S. BUN",
+      "S. ELECTROLYTES (NA, K, CL)",
+      "S. MG, ICAL",
+      "PT/PTT",
+      "CHEST AP",
+      "ABG / VBG"
+    ],
+    "stat_medications": [
+      "1. Aspirin 80 mg/tab, 4 tabs (320 mg) PO chew then swallow NOW",
+      "2. Clopidogrel 75 mg/tab, 4 tabs (300 mg) PO NOW [or Ticagrelor 180 mg / Prasugrel 60 mg PO LD]",
+      "3. Atorvastatin 80 mg/tab, 1 tab PO NOW",
+      "4. [Anticoagulant - UFH]: 60 U/kg ({WEIGHT*60} U, Max 4000 U) IV bolus + 12 U/kg/hr ({WEIGHT*12} U/hr, Max 1000 U/hr) IV drip",
+      "5. [Anticoagulant - Enoxaparin]: 30 mg IV bolus NOW, then 1 mg/kg ({WEIGHT*1} mg) SC q12h",
+      "6. [Fibrinolysis ONLY if 3-12h onset & NO contraindications]: Reteplase 18 mg IV over 2 min x 2 doses 30 min apart OR Streptokinase 1.5 MU IV over 60 min OR Alteplase (BW >67kg: 15mg IV bolus -> 50mg/30min -> 35mg/60min; BW <=67kg: 15mg IV bolus -> 0.75mg/kg [{WEIGHT*0.75} mg]/30min -> 0.50mg/kg [{WEIGHT*0.5} mg]/60min)"
+    ],
+    "maintenance_medications": [
+      "1. Aspirin 80 mg/tab, 1 tab PO OD",
+      "2. Clopidogrel 75 mg/tab, 1 tab PO OD",
+      "3. ISDN 5 mg/tab, 1 tab SL PRN chest pain (HOLD if SBP <90 mmHg, RV MI, or PDE-5i use). If persistent: NTG drip 10mg + 90cc PNSS (100 mcg/mL) start at 16 cc/hr, uptitrate 3 cc/hr q30m",
+      "4. Morphine Sulfate 4 mg IV PRN severe pain (VAS > 7)",
+      "5. Diazepam 5 mg IV PRN anxiety",
+      "6. Lactulose syrup 30 cc PO ODHS (defer if >3 BM/day)"
+    ],
+    "special_orders": [
+      "Target Serum K >= 4.5 mmol/L: Give KCl tabs = (4.5 - Actual K) x 10 (half tabs NOW, remainder after 4 hrs)",
+      "Target Serum Mg >= 2.0 mg/dL: MgSO4 2 g diluted in equal amount PNSS IV over 15 min",
+      "Please inform Attending Physician once received at room and relay all lab/imaging results."
+    ],
+    "wof": "Notify MD immediately for: SBP < 90 mmHg, HR < 60 or > 100 bpm, new arrhythmia, worsening chest pain, DOB, decreased sensorium, or bleeding.",
+    "referrals": "Refer to Cardiology / Interventional Cardiology."
+  },
+  {
+    "id": "seed_sepsis_004",
+    "title": "Urosepsis / Septic Shock",
+    "category": "Emergency",
+    "is_emergency": true,
+    "updated_at": "2026-12-11T00:00:00Z",
+    "primary_survey": {
+      "airway": "Patent, self-maintained",
+      "breathing": "Tachypneic RR ___ cpm, SpO2 ___%",
+      "circulation": "Hypotensive BP ___/___ mmHg (MAP < 65), tachycardic",
+      "disability": "GCS ___ | Pupils: 2-3mm EBRTL | RBS/CBG: ___ mg/dL",
+      "exposure": "Febrile T ___ C, CVA tenderness, check FBC"
+    },
+    "secondary_survey": {
+      "symptoms": "Fever, chills, dysuria, flank pain, generalized weakness",
+      "allergies": "NKDA",
+      "medications": "None",
+      "past_history": "Recurrent UTI, Nephrolithiasis, DM",
+      "last_meal": "___ hrs ago",
+      "events": "Sepsis bundle initiated"
+    },
+    "working_impression": "Urosepsis / Septic Shock",
+    "admission": {
+      "consent": "Patient seen and examined, please secure consent for admission and care.",
+      "service": "Please admit under the service of Dr. ______________; inform AP once admitted.",
+      "disposition": "ICU / Medical Ward",
+      "diet": "DAT / NPO if unstable",
+      "activity": "Complete bed rest"
+    },
+    "nursing": {
+      "o2_support": "O2 via Nasal Cannula at 2-4 LPM (Target SpO2 >= 94%)",
+      "vitals": "Q15 min + Hook to Cardiac Monitor",
+      "neuro_vs": "Q1 hr",
+      "io_monitoring": "Q1 hr"
+    },
+    "iv_fluids": [
+      "Line 1: 1L PNSS 500 cc Fast Drip (30 mL/kg = {WEIGHT*30} mL bolus), then run at 120 cc/hr x 3 cycles"
+    ],
+    "labs_selected": [
+      "CBC, PLATELET COUNT",
+      "BLOOD TYPING",
+      "12 ECG",
+      "CHEST AP",
+      "S. CREATININE",
+      "S. BUN",
+      "S. ELECTROLYTES (NA, K, CL)",
+      "URINALYSIS",
+      "ABG / VBG"
+    ],
+    "stat_medications": [
+      "1. Ceftriaxone 2 g IV NOW (after cultures), then 2 g IV q24h",
+      "2. Paracetamol 300 mg IV NOW, then q4h PRN for T >= 37.8 C",
+      "3. [If MAP < 65 mmHg post-bolus]: Norepinephrine 8 mg + 92 cc PNSS (80 mcg/mL) to run at 8 cc/hr, uptitrate 3 cc/hr q15 min to maintain BP > 90/60 mmHg; max 21 cc/hr"
+    ],
+    "maintenance_medications": [
+      "1. Continue empiric IV antibiotic therapy pending culture & sensitivity"
+    ],
+    "special_orders": [
+      "Replace Foley catheter aseptically and collect fresh urine specimen for UA and Urine CS",
+      "Blood CS x 2 sites prior to antibiotics",
+      "Please inform Attending Physician once received at room and relay all lab/imaging results."
+    ],
+    "wof": "Notify MD for persistent hypotension (MAP < 65 mmHg), oliguria (< 30 cc/hr), or decreasing sensorium.",
+    "referrals": "Refer to Infectious Disease / Urology."
+  },
+  {
+    "id": "seed_dyspepsia_007",
+    "title": "Non-Ulcer Dyspepsia / Acute Gastritis (Standard Ward)",
+    "category": "Routine / Ward",
+    "is_emergency": false,
+    "updated_at": "2026-12-11T00:00:00Z",
+    "primary_survey": {
+      "airway": "Patent, self-maintained",
+      "breathing": "Symmetrical chest expansion, clear breath sounds, SpO2 >= 95% on Room Air",
+      "circulation": "Normotensive, regular rhythm, strong peripheral pulses, CRT < 2 sec",
+      "disability": "GCS 15 (E4V5M6) | Pupils: 2-3mm EBRTL | No focal neuro deficit | RBS/CBG: ___ mg/dL",
+      "exposure": "Mild epigastric tenderness, normoactive bowel sounds, negative Murphy sign"
+    },
+    "secondary_survey": {
+      "symptoms": "Burning epigastric discomfort, bloating, mild nausea",
+      "allergies": "NKDA",
+      "medications": "None",
+      "past_history": "GERD / Gastritis",
+      "last_meal": "___ hrs ago",
+      "events": "Post-prandial epigastric pain, hemodynamically stable"
+    },
+    "working_impression": "Non-Ulcer Dyspepsia / Acute Gastritis",
+    "admission": {
+      "consent": "Patient seen and examined, please secure consent for admission and care.",
+      "service": "Please admit under the service of Dr. ______________; inform AP once admitted.",
+      "disposition": "Medical Ward",
+      "diet": "Soft / Non-irritating diet (NPO x 4 hrs if UTZ scheduled)",
+      "activity": "Bed rest with bathroom privileges"
+    },
+    "nursing": {
+      "o2_support": "Room Air (Administer O2 ONLY if SpO2 < 94%)",
+      "vitals": "Q4 hrs Vital Signs + I&O Qshift",
+      "neuro_vs": "Q4 hrs",
+      "io_monitoring": "Qshift"
+    },
+    "iv_fluids": [
+      "Line 1: 1L PNSS to run at 120 cc/hr x 3 cycles"
+    ],
+    "labs_selected": [
+      "CBC, PLATELET COUNT",
+      "12 ECG",
+      "CHEST AP",
+      "S. CREATININE",
+      "S. ELECTROLYTES (NA, K, CL)",
+      "URINALYSIS",
+      "UTZ WHOLE ABDOMEN"
+    ],
+    "stat_medications": [
+      "1. Omeprazole 40 mg IV NOW, then 40 mg IV OD",
+      "2. Hyoscine-N-Butylbromide 10 mg IV NOW, then q8h PRN abdominal cramps"
+    ],
+    "maintenance_medications": [
+      "1. Sodium Alginate (Algina) 1 sachet PO TID after meals and at bedtime"
+    ],
+    "special_orders": [
+      "Please inform Attending Physician once received at room and relay all lab/imaging results."
+    ],
+    "wof": "Notify MD for persistent severe abdominal pain, guarding/rebound tenderness, fever, or hypotension.",
+    "referrals": "Refer to Internal Medicine / Gastroenterology."
+  }
+]
