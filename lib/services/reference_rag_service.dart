@@ -209,7 +209,7 @@ CRITICAL ANTI-HALLUCINATION RULE:
       return _fallbackOrderSet(
         title: "Order from Doctor's Note",
         noteDetail: doctorsNoteText.trim().isEmpty
-            ? 'Upload or paste a Doctor's Note and add Vault references + Gemini API key.'
+            ? "Upload or paste a Doctor's Note and add Vault references + Gemini API key."
             : 'Extracted note summary: ${doctorsNoteText.trim()} (Add Vault references & Gemini API key for reference-grounded dosing).',
       );
     }
