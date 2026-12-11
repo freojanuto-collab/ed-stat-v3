@@ -206,7 +206,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Saved Doctor's Order for $pName'),
+        content: Text("Saved Doctor's Order for $pName"),
         backgroundColor: ClinicalColors.normalGreen,
       ),
     );
