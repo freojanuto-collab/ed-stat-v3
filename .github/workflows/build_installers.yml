@@ -1,0 +1,65 @@
+name: Deploy Web App & Build Windows EXE
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy-web:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - name: Initialize Web platform files cleanly
+        run: |
+          mkdir -p _backup
+          cp -r lib assets pubspec.yaml _backup/
+          flutter create --org com.fjanuto --project-name ed_stat --platforms=web .
+          rm -rf lib assets test
+          cp -r _backup/lib _backup/assets _backup/pubspec.yaml .
+          rm -rf _backup
+      - run: flutter pub get
+      - run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install unzip on Windows runner
+        shell: pwsh
+        run: choco install unzip -y --no-progress
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - name: Initialize Windows platform files cleanly
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path _backup
+          Copy-Item -Recurse -Force lib, assets, pubspec.yaml _backup/
+          flutter create --org com.fjanuto --project-name ed_stat --platforms=windows .
+          Remove-Item -Recurse -Force lib, assets, test
+          Copy-Item -Recurse -Force _backup/lib, _backup/assets, _backup/pubspec.yaml .
+          Remove-Item -Recurse -Force _backup
+      - run: flutter pub get
+      - run: flutter build windows --release --no-tree-shake-icons
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ED-STAT-Windows-EXE
+          path: build/windows/x64/runner/Release/
