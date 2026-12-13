@@ -28,7 +28,7 @@ class ReferenceRagService {
       final bytes = await file.readAsBytes();
       final extractedPages = _extractTextFromPdfBytes(bytes);
       for (int i = 0; i < extractedPages.length; i++) {
-        final txt = extractedPages[i].trim();
+        final txt = _sanitizeText(extractedPages[i]);
         if (txt.isNotEmpty) {
           chunks.add(ReferenceChunk(
             id: uuid.v4(),
@@ -44,14 +44,14 @@ class ReferenceRagService {
           sourceFileName: fileName,
           pageOrSection: 1,
           content:
-              'PDF document "$fileName" indexed. (Scanned image-only PDFs may require OCR text export for full keyword matching).',
+              'PDF "$fileName" uses compressed or scanned pages. Paste protocol text or dosing notes via Paste Notes for text matching.',
         ));
       }
     } else {
-      final rawText = await file.readAsString();
+      final rawText = _sanitizeText(await file.readAsString());
       final sections = rawText.split(RegExp(r'\n(?=##+ )'));
       for (int i = 0; i < sections.length; i++) {
-        final sec = sections[i].trim();
+        final sec = _sanitizeText(sections[i]);
         if (sec.isNotEmpty) {
           chunks.add(ReferenceChunk(
             id: uuid.v4(),
@@ -71,7 +71,7 @@ class ReferenceRagService {
     required String title,
     required String rawText,
   }) async {
-    final clean = rawText.trim();
+    final clean = _sanitizeText(rawText);
     if (clean.isEmpty) return;
     final cleanTitle =
         title.trim().isEmpty ? 'Pasted_Reference_Note.txt' : title.trim();
@@ -79,7 +79,7 @@ class ReferenceRagService {
     final chunks = <ReferenceChunk>[];
     const uuid = Uuid();
     for (int i = 0; i < sections.length; i++) {
-      final sec = sections[i].trim();
+      final sec = _sanitizeText(sections[i]);
       if (sec.isNotEmpty) {
         chunks.add(ReferenceChunk(
           id: uuid.v4(),
@@ -100,12 +100,98 @@ class ReferenceRagService {
     await LocalDbService.addReferenceChunks(chunks);
   }
 
+  /// Strips binary/garbled characters, PDF dictionary syntax, and XML metadata tags
+  /// so only human-readable clinical text lines ever enter orders or autofill.
+  static String _sanitizeText(String input) {
+    if (input.isEmpty) return '';
+    // Keep standard printable ASCII + common punctuation + newlines
+    final cleanedChars = StringBuffer();
+    for (final rune in input.runes) {
+      if (rune == 10 || rune == 13 || (rune >= 32 && rune <= 126)) {
+        cleanedChars.writeCharCode(rune);
+      } else if (rune == 8226 || rune == 176) {
+        // Bullet '•' or degree '°'
+        cleanedChars.writeCharCode(rune);
+      } else {
+        cleanedChars.write(' ');
+      }
+    }
+
+    var text = cleanedChars.toString();
+    // Remove PDF syntax tokens & XML tags
+    text = text.replaceAll(RegExp(r'<<[^>]*>>'), ' ');
+    text = text.replaceAll(RegExp(r'<[^>]+>'), ' ');
+    text = text.replaceAll(
+      RegExp(
+        r'/(?:Filter|FlateDecode|DecodeParms|Columns|Predictor|Type|Length|Prev|Root|Size|Index|Info|OpenAction|Subtype|Font|BaseFont|Encoding|Resources|XObject|ProcSet|MediaBox|CropBox|Annots|Contents|Parent|Kids|Count)\b[^\s]*',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+    text = text.replaceAll(RegExp(r'[ \t]+'), ' ');
+    text = text.replaceAll(RegExp(r'\n\s*\n+'), '\n');
+    return text.trim();
+  }
+
+  static bool _isCleanReadableLine(String line) {
+    final s = line.trim();
+    if (s.length < 4 || s.length > 160) return false;
+    final lower = s.toLowerCase();
+    if (lower.contains('flatedecode') ||
+        lower.contains('decodeparms') ||
+        lower.contains('openaction') ||
+        lower.contains('endobj') ||
+        lower.contains('endstream') ||
+        lower.contains('xref') ||
+        lower.contains('trailer') ||
+        lower.contains('dc:subject') ||
+        lower.contains('pdf document') ||
+        lower.contains('uses compressed')) {
+      return false;
+    }
+    // Count alphanumeric vs symbol/punctuation characters
+    int alphaNum = 0;
+    int weirdSymbols = 0;
+    for (final rune in s.runes) {
+      final isLetter = (rune >= 65 && rune <= 90) || (rune >= 97 && rune <= 122);
+      final isDigit = rune >= 48 && rune <= 57;
+      if (isLetter || isDigit) {
+        alphaNum++;
+      } else if (rune == 32 ||
+          rune == 46 ||
+          rune == 44 ||
+          rune == 45 ||
+          rune == 47 ||
+          rune == 58 ||
+          rune == 40 ||
+          rune == 41 ||
+          rune == 37 ||
+          rune == 43 ||
+          rune == 61 ||
+          rune == 60 ||
+          rune == 62) {
+        // normal clinical punctuation
+      } else {
+        weirdSymbols++;
+      }
+    }
+    if (alphaNum < 4) return false;
+    if (weirdSymbols > 3) return false;
+    // Reject long runs of random mixed-case punctuation/symbols without spaces
+    final words = s.split(RegExp(r'\s+'));
+    final readableWords = words
+        .where((w) => RegExp(r'^[A-Za-z0-9\-\./%()]{2,}$').hasMatch(w))
+        .length;
+    return readableWords >= 2;
+  }
+
   static String extractTextFromBytes(Uint8List bytes, String fileName) {
     if (fileName.toLowerCase().endsWith('.pdf')) {
       final pages = _extractTextFromPdfBytes(bytes);
-      if (pages.isNotEmpty) return pages.join('\n\n');
+      if (pages.isNotEmpty) return _sanitizeText(pages.join('\n\n'));
+      return '';
     }
-    return utf8.decode(bytes, allowMalformed: true);
+    return _sanitizeText(utf8.decode(bytes, allowMalformed: true));
   }
 
   static List<String> _extractTextFromPdfBytes(Uint8List bytes) {
@@ -123,20 +209,28 @@ class ReferenceRagService {
             .replaceAll(r'\)', ')')
             .replaceAll(r'\n', '\n')
             .replaceAll(r'\r', ' ');
-        if (token.trim().isNotEmpty) {
-          buffer.write('$token ');
+        final cleanTok = _sanitizeText(token);
+        if (_isCleanReadableLine(cleanTok)) {
+          buffer.writeln(cleanTok);
         }
       }
-      buffer.writeln();
     }
 
-    final fullText = buffer.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+    final fullText = _sanitizeText(buffer.toString());
     if (fullText.isEmpty) return [];
 
+    final cleanLines = fullText
+        .split('\n')
+        .map((l) => l.trim())
+        .where(_isCleanReadableLine)
+        .toList();
+    if (cleanLines.isEmpty) return [];
+
+    final joined = cleanLines.join('\n');
     final pages = <String>[];
-    for (int i = 0; i < fullText.length; i += 1800) {
-      final end = (i + 1800 < fullText.length) ? i + 1800 : fullText.length;
-      pages.add(fullText.substring(i, end));
+    for (int i = 0; i < joined.length; i += 1800) {
+      final end = (i + 1800 < joined.length) ? i + 1800 : joined.length;
+      pages.add(joined.substring(i, end));
     }
     return pages;
   }
@@ -153,17 +247,32 @@ class ReferenceRagService {
 
     final scored = <MapEntry<ReferenceChunk, int>>[];
     for (final chunk in all) {
-      final lower = chunk.content.toLowerCase();
+      final cleanContent = _sanitizeText(chunk.content);
+      if (!_isCleanReadableLine(cleanContent) &&
+          !cleanContent.toLowerCase().contains('mg') &&
+          !cleanContent.toLowerCase().contains('dose')) {
+        continue;
+      }
+      final lower = cleanContent.toLowerCase();
       int score = 0;
       for (final kw in keywords) {
         if (lower.contains(kw)) score += 3;
       }
-      if (score > 0) scored.add(MapEntry(chunk, score));
+      if (score > 0) {
+        scored.add(MapEntry(
+          ReferenceChunk(
+            id: chunk.id,
+            sourceFileName: chunk.sourceFileName,
+            pageOrSection: chunk.pageOrSection,
+            content: cleanContent,
+          ),
+          score,
+        ));
+      }
     }
 
     scored.sort((a, b) => b.value.compareTo(a.value));
-    final top = scored.take(8).map((e) => e.key).toList();
-    return top.isNotEmpty ? top : all.take(6).toList();
+    return scored.take(8).map((e) => e.key).toList();
   }
 
   static List<String> _extractMatchingLines(
@@ -172,10 +281,11 @@ class ReferenceRagService {
   ) {
     final matches = <String>[];
     for (final c in chunks) {
-      final lines = c.content.split(RegExp(r'[\r\n]+'));
+      final cleanChunk = _sanitizeText(c.content);
+      final lines = cleanChunk.split(RegExp(r'[\r\n]+'));
       for (final rawLine in lines) {
         final line = rawLine.trim();
-        if (line.length < 4) continue;
+        if (!_isCleanReadableLine(line)) continue;
         final lower = line.toLowerCase();
         if (filterTerms.any((t) => lower.contains(t))) {
           final tagged = '$line [Source: ${c.sourceFileName}, p.${c.pageOrSection}]';
@@ -217,21 +327,20 @@ class ReferenceRagService {
         _fallbackOrderSet(
           title: diagnosis,
           noteDetail: retrievedChunks.isEmpty
-              ? 'Built from local standing template. Upload files in Ref Vault to pull custom protocol lines without needing an API key.'
+              ? 'Built from local standing template. Paste protocol notes in Ref Vault or enter custom lines directly.'
               : 'Matched from ${retrievedChunks.length} Reference Vault section(s).',
         );
 
     if (retrievedChunks.isEmpty) return base;
 
     final vaultMeds = _extractMatchingLines(retrievedChunks, [
-      'mg',
-      'mcg',
-      'iv',
-      'po',
-      'tab',
-      'cap',
+      'mg/kg',
+      'mcg/kg',
+      'mg iv',
+      'mg po',
+      'tab po',
+      'cap po',
       'syrup',
-      'drip',
       'infusion',
       'bolus',
       'q4h',
@@ -239,38 +348,24 @@ class ReferenceRagService {
       'q8h',
       'q12h',
       'q24h',
-      'stat',
     ]);
 
     final vaultLabs = _extractMatchingLines(retrievedChunks, [
       'cbc',
-      'ecg',
-      'ekg',
+      '12 ecg',
       'creatinine',
       'electrolyte',
-      'abg',
-      'vbg',
       'troponin',
       'urinalysis',
-      'xray',
-      'x-ray',
-      'ct',
       'ultrasound',
-      'utz',
-      'culture',
       'procalcitonin',
     ]);
 
     final vaultSpecial = _extractMatchingLines(retrievedChunks, [
-      'monitor',
       'vitals',
-      'o2',
       'oxygen',
-      'npo',
       'diet',
       'refer',
-      'watch',
-      'warning',
       'target',
       'repeat',
     ]);
@@ -297,7 +392,7 @@ class ReferenceRagService {
     required String doctorsNoteText,
     required List<ReferenceChunk> retrievedChunks,
   }) async {
-    final cleanNote = doctorsNoteText.trim();
+    final cleanNote = _sanitizeText(doctorsNoteText);
     final rawLines = cleanNote
         .split(RegExp(r'[\r\n]+'))
         .map((l) => l.trim())
@@ -355,10 +450,8 @@ class ReferenceRagService {
 
     if (retrievedChunks.isNotEmpty) {
       medLines.addAll(_extractMatchingLines(retrievedChunks, [
-        'mg',
-        'mcg',
-        'iv',
-        'po',
+        'mg/kg',
+        'mcg/kg',
         'q8h',
         'q12h',
         'q24h',
@@ -404,7 +497,7 @@ class ReferenceRagService {
     String? geminiApiKey,
     required String genericOrQuery,
   }) async {
-    final query = genericOrQuery.trim();
+    final query = _sanitizeText(genericOrQuery);
     if (query.isEmpty) {
       return {
         'medication': null,
@@ -451,15 +544,16 @@ class ReferenceRagService {
       return {
         'medication': null,
         'message':
-            'No match for "$query" in Medication Bank and no Reference Vault files uploaded yet. Add files in Ref Vault or enter dose manually.',
+            'No readable dosing match for "$query" in Medication Bank or Reference Vault. Use Paste Notes in Ref Vault or enter dose manually.',
       };
     }
 
     String matchedSnippet = '';
     String matchedSource = '';
     for (final c in chunks) {
-      for (final rawLine in c.content.split(RegExp(r'[\r\n]+'))) {
+      for (final rawLine in _sanitizeText(c.content).split(RegExp(r'[\r\n]+'))) {
         final line = rawLine.trim();
+        if (!_isCleanReadableLine(line)) continue;
         if (line.toLowerCase().contains(lowerQ)) {
           matchedSnippet = line;
           matchedSource = '[Source: ${c.sourceFileName}, p.${c.pageOrSection}]';
@@ -470,12 +564,11 @@ class ReferenceRagService {
     }
 
     if (matchedSnippet.isEmpty) {
-      final firstChunk = chunks.first;
-      matchedSnippet = firstChunk.content.length > 180
-          ? firstChunk.content.substring(0, 180)
-          : firstChunk.content;
-      matchedSource =
-          '[Source: ${firstChunk.sourceFileName}, p.${firstChunk.pageOrSection}]';
+      return {
+        'medication': null,
+        'message':
+            'No clear readable dosing line for "$query" in indexed vault text. Paste clean text notes in Ref Vault or enter dose manually.',
+      };
     }
 
     final doseMatch = RegExp(
@@ -531,7 +624,7 @@ class ReferenceRagService {
     return {
       'medication': drafted,
       'message':
-          'Autofilled "$query" from Reference Vault $matchedSource (no API key required).',
+          'Autofilled "$query" from Reference Vault $matchedSource.',
     };
   }
 
