@@ -80,7 +80,16 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     final contraCtrl = TextEditingController(
         text: existing?.contraindications.join(', ') ?? '');
     final refNotesCtrl = TextEditingController(text: existing?.notes ?? '');
-    String route = existing?.route ?? 'Syrup/Suspension';
+
+    final allowedRoutes = [
+      'Syrup/Suspension',
+      'Vial',
+      'IV Push/Infusion',
+      'Tablet/Capsule',
+    ];
+    String route = allowedRoutes.contains(existing?.route)
+        ? existing!.route
+        : 'Syrup/Suspension';
     String doseUnit = existing?.doseUnit ?? 'mg/kg/day';
     String ageGroup = existing?.ageGroup ?? 'Pediatric';
     bool isEmergency = existing?.isEmergency ?? false;
@@ -89,221 +98,272 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing == null
-              ? 'Add Medication (Generic First)'
-              : 'Edit Medication'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                    controller: genericCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Generic Name (Required)')),
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: draftingVault
-                        ? null
-                        : () async {
-                            final q = genericCtrl.text.trim();
-                            if (q.isEmpty) return;
-                            setDialogState(() => draftingVault = true);
-                            final prefs = await SharedPreferences.getInstance();
-                            final key = prefs.getString('gemini_api_key') ?? '';
-                            final drafted =
-                                await ReferenceRagService.draftMedicationFromVault(
-                              geminiApiKey: key,
-                              genericOrQuery: q,
-                            );
-                            setDialogState(() {
-                              draftingVault = false;
-                              if (drafted != null) {
-                                genericCtrl.text = drafted.genericName;
-                                brandCtrl.text = drafted.brandName;
-                                doseCtrl.text = drafted.doseValue.toString();
-                                freqCtrl.text = drafted.frequency;
-                                dividesCtrl.text = drafted.dividesPerDay.toString();
-                                stockMgCtrl.text = drafted.stockMg.toString();
-                                stockMlCtrl.text = drafted.stockMl.toString();
-                                maxMgCtrl.text = drafted.maxDailyMg.toString();
-                                contraCtrl.text =
-                                    drafted.contraindications.join(', ');
-                                refNotesCtrl.text = drafted.notes;
-                                isEmergency = drafted.isEmergency;
-                              }
-                            });
-                          },
-                    icon: const Icon(Icons.menu_book_outlined, size: 16),
-                    label: Text(draftingVault
-                        ? 'Checking Vault...'
-                        : 'Auto-Fill from Reference Vault'),
+        builder: (ctx, setDialogState) {
+          final isSyrup = route == 'Syrup/Suspension';
+          final isTabletCap = route == 'Tablet/Capsule';
+          final needsPerMl = isSyrup;
+
+          return AlertDialog(
+            title: Text(existing == null
+                ? 'Add Medication (Generic First)'
+                : 'Edit Medication'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                      controller: genericCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Generic Name (Required)')),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: draftingVault
+                          ? null
+                          : () async {
+                              final q = genericCtrl.text.trim();
+                              if (q.isEmpty) return;
+                              setDialogState(() => draftingVault = true);
+                              final prefs =
+                                  await SharedPreferences.getInstance();
+                              final key = prefs.getString('gemini_api_key') ?? '';
+                              final drafted =
+                                  await ReferenceRagService.draftMedicationFromVault(
+                                geminiApiKey: key,
+                                genericOrQuery: q,
+                              );
+                              setDialogState(() {
+                                draftingVault = false;
+                                if (drafted != null) {
+                                  if (drafted.genericName.isNotEmpty) {
+                                    genericCtrl.text = drafted.genericName;
+                                  }
+                                  brandCtrl.text = drafted.brandName;
+                                  doseCtrl.text = drafted.doseValue.toString();
+                                  freqCtrl.text = drafted.frequency;
+                                  dividesCtrl.text =
+                                      drafted.dividesPerDay.toString();
+                                  stockMgCtrl.text = drafted.stockMg.toString();
+                                  stockMlCtrl.text = drafted.stockMl.toString();
+                                  maxMgCtrl.text = drafted.maxDailyMg.toString();
+                                  contraCtrl.text =
+                                      drafted.contraindications.join(', ');
+                                  refNotesCtrl.text = drafted.notes;
+                                  isEmergency = drafted.isEmergency;
+                                  if (allowedRoutes.contains(drafted.route)) {
+                                    route = drafted.route;
+                                  }
+                                }
+                              });
+                            },
+                      icon: const Icon(Icons.menu_book_outlined, size: 16),
+                      label: Text(draftingVault
+                          ? 'Looking Up Reference Vault...'
+                          : 'Auto-Fill from Reference Vault (AI)'),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: brandCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Brand Name (Optional — leave blank if none)')),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    isEmergency
-                        ? 'STAT / Emergency Med'
-                        : 'Routine / Maintenance Med',
-                    style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w600),
+                  const SizedBox(height: 8),
+                  TextField(
+                      controller: brandCtrl,
+                      decoration: const InputDecoration(
+                          labelText:
+                              'Brand Name (Optional — leave blank if none)')),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      isEmergency
+                          ? 'STAT / Emergency Med'
+                          : 'Routine / Maintenance Med',
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                    value: isEmergency,
+                    onChanged: (v) => setDialogState(() => isEmergency = v),
                   ),
-                  value: isEmergency,
-                  onChanged: (v) => setDialogState(() => isEmergency = v),
-                ),
-                DropdownButtonFormField<String>(
-                  value: ageGroup,
-                  items: ['Pediatric', 'Adult', 'Both']
-                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                      .toList(),
-                  onChanged: (v) => ageGroup = v ?? 'Pediatric',
-                  decoration: const InputDecoration(labelText: 'Population'),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  value: route,
-                  items: [
-                    'Syrup/Suspension',
-                    'IV Push/Infusion',
-                    'Tablet/Capsule',
-                  ]
-                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                      .toList(),
-                  onChanged: (v) => route = v ?? 'Syrup/Suspension',
-                  decoration: const InputDecoration(labelText: 'Form / Route'),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: doseCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Dose'),
+                  DropdownButtonFormField<String>(
+                    value: ageGroup,
+                    items: ['Pediatric', 'Adult', 'Both']
+                        .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                        .toList(),
+                    onChanged: (v) =>
+                        setDialogState(() => ageGroup = v ?? 'Pediatric'),
+                    decoration: const InputDecoration(labelText: 'Population'),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: route,
+                    items: allowedRoutes
+                        .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                        .toList(),
+                    onChanged: (v) => setDialogState(() {
+                      route = v ?? 'Syrup/Suspension';
+                      if (route != 'Syrup/Suspension') {
+                        stockMlCtrl.text = '1';
+                      }
+                    }),
+                    decoration: const InputDecoration(labelText: 'Form / Route'),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: doseCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Dose'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        value: doseUnit,
-                        items: ['mg/kg/day', 'mg/kg/dose']
-                            .map((e) =>
-                                DropdownMenuItem(value: e, child: Text(e)))
-                            .toList(),
-                        onChanged: (v) => doseUnit = v ?? 'mg/kg/day',
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: doseUnit,
+                          items: ['mg/kg/day', 'mg/kg/dose']
+                              .map((e) =>
+                                  DropdownMenuItem(value: e, child: Text(e)))
+                              .toList(),
+                          onChanged: (v) => setDialogState(
+                              () => doseUnit = v ?? 'mg/kg/day'),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: freqCtrl,
-                        decoration:
-                            const InputDecoration(labelText: 'Frequency'),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: freqCtrl,
+                          decoration:
+                              const InputDecoration(labelText: 'Frequency'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: dividesCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'Doses / Day'),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: dividesCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration:
+                              const InputDecoration(labelText: 'Doses / Day'),
+                        ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (needsPerMl)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: stockMgCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                                labelText: 'Syrup mg (Required)'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: stockMlCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                                labelText: 'Per mL (Required)'),
+                          ),
+                        ),
+                      ],
+                    )
+                  else if (!isTabletCap)
+                    TextField(
+                      controller: stockMgCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Vial / Strength (mg)'),
+                    )
+                  else
+                    TextField(
+                      controller: stockMgCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Tablet / Capsule Strength (mg)'),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: stockMgCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Stock mg'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: stockMlCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Per mL'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: maxMgCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Max Daily mg'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: contraCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Contraindications (comma-separated)'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: refNotesCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Reference Source & Dilution Notes'),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: maxMgCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Max Daily mg'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: contraCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Contraindications (comma-separated)'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: refNotesCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Reference Source & Dilution Notes'),
+                  ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                if (genericCtrl.text.trim().isEmpty) return;
-                final med = CustomMedication(
-                  id: existing?.id ?? const Uuid().v4(),
-                  genericName: genericCtrl.text.trim(),
-                  brandName: brandCtrl.text.trim(),
-                  ageGroup: ageGroup,
-                  route: route,
-                  doseValue: double.tryParse(doseCtrl.text) ?? 10.0,
-                  doseUnit: doseUnit,
-                  frequency: freqCtrl.text.trim(),
-                  dividesPerDay: int.tryParse(dividesCtrl.text) ?? 1,
-                  maxDailyMg: double.tryParse(maxMgCtrl.text) ?? 4000.0,
-                  stockMg: double.tryParse(stockMgCtrl.text) ?? 250.0,
-                  stockMl: double.tryParse(stockMlCtrl.text) ?? 5.0,
-                  diluent: route.contains('IV') ? 'PNSS/D5W' : 'PO',
-                  isEmergency: isEmergency,
-                  contraindications: contraCtrl.text
-                      .split(',')
-                      .map((e) => e.trim())
-                      .where((e) => e.isNotEmpty)
-                      .toList(),
-                  notes: refNotesCtrl.text.trim().isEmpty
-                      ? 'Physician-verified reference protocol'
-                      : refNotesCtrl.text.trim(),
-                  updatedAt: DateTime.now().toUtc().toIso8601String(),
-                );
-                await LocalDbService.upsertMedication(med);
-                await _loadMeds();
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: Text(existing == null ? 'Save Drug' : 'Update Drug'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () async {
+                  if (genericCtrl.text.trim().isEmpty) return;
+                  if (needsPerMl &&
+                      ((double.tryParse(stockMlCtrl.text.trim()) ?? 0) <= 0)) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                            'Please enter mg and Per mL for Syrup/Suspension.'),
+                        backgroundColor: ClinicalColors.emergencyRed,
+                      ),
+                    );
+                    return;
+                  }
+                  final effectiveMl = needsPerMl
+                      ? (double.tryParse(stockMlCtrl.text.trim()) ?? 5.0)
+                      : 1.0;
+                  final med = CustomMedication(
+                    id: existing?.id ?? const Uuid().v4(),
+                    genericName: genericCtrl.text.trim(),
+                    brandName: brandCtrl.text.trim(),
+                    ageGroup: ageGroup,
+                    route: route,
+                    doseValue: double.tryParse(doseCtrl.text) ?? 10.0,
+                    doseUnit: doseUnit,
+                    frequency: freqCtrl.text.trim(),
+                    dividesPerDay: int.tryParse(dividesCtrl.text) ?? 1,
+                    maxDailyMg: double.tryParse(maxMgCtrl.text) ?? 4000.0,
+                    stockMg: double.tryParse(stockMgCtrl.text) ?? 250.0,
+                    stockMl: effectiveMl,
+                    diluent: route.contains('IV') || route == 'Vial'
+                        ? 'PNSS/D5W'
+                        : 'PO',
+                    isEmergency: isEmergency,
+                    contraindications: contraCtrl.text
+                        .split(',')
+                        .map((e) => e.trim())
+                        .where((e) => e.isNotEmpty)
+                        .toList(),
+                    notes: refNotesCtrl.text.trim().isEmpty
+                        ? 'Physician-verified reference protocol'
+                        : refNotesCtrl.text.trim(),
+                    updatedAt: DateTime.now().toUtc().toIso8601String(),
+                  );
+                  await LocalDbService.upsertMedication(med);
+                  await _loadMeds();
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: Text(existing == null ? 'Save Drug' : 'Update Drug'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -618,12 +678,18 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                       stockMg: med.stockMg,
                       stockMl: med.stockMl,
                       maxDailyMg: med.maxDailyMg,
-                      routeLabel: med.route.contains('IV') ? 'IV' : 'PO',
+                      routeLabel: med.route.contains('IV') || med.route == 'Vial'
+                          ? 'IV'
+                          : 'PO',
                     );
 
                     final accentColor = med.isEmergency
                         ? ClinicalColors.emergencyRed
                         : ClinicalColors.normalGreen;
+
+                    final stockSummary = med.route == 'Syrup/Suspension'
+                        ? '${med.stockMg} mg / ${med.stockMl} mL'
+                        : '${med.stockMg} mg (${med.route})';
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
@@ -661,7 +727,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${med.doseValue} ${med.doseUnit} • ${med.ageGroup} • Stock: ${med.stockMg} mg / ${med.stockMl.toInt()} mL (${med.route})',
+                              '${med.doseValue} ${med.doseUnit} • ${med.ageGroup} • Stock: $stockSummary',
                               style: const TextStyle(fontSize: 12),
                             ),
                             Text(
@@ -697,7 +763,9 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Give ${calc.volumeMlPerDose.toStringAsFixed(1)} mL (${calc.singleDoseMg.toStringAsFixed(1)} mg)',
+                                          med.route == 'Tablet/Capsule'
+                                              ? 'Give ${calc.singleDoseMg.toStringAsFixed(1)} mg'
+                                              : 'Give ${calc.volumeMlPerDose.toStringAsFixed(1)} mL (${calc.singleDoseMg.toStringAsFixed(1)} mg)',
                                           style: TextStyle(
                                             fontSize: 16.5,
                                             fontWeight: FontWeight.w800,

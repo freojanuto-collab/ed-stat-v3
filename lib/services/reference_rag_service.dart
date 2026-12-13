@@ -8,6 +8,16 @@ import '../models/order_set_model.dart';
 import '../models/reference_chunk_model.dart';
 import 'local_db_service.dart';
 
+class DoctorsNoteExtractionResult {
+  final DoctorOrderSet orderSet;
+  final String culledFreeTypeDraft;
+
+  DoctorsNoteExtractionResult({
+    required this.orderSet,
+    required this.culledFreeTypeDraft,
+  });
+}
+
 class ReferenceRagService {
   static Future<int> ingestLocalFile(File file) async {
     final fileName = file.uri.pathSegments.last;
@@ -120,8 +130,8 @@ class ReferenceRagService {
     }
 
     scored.sort((a, b) => b.value.compareTo(a.value));
-    final top = scored.take(6).map((e) => e.key).toList();
-    return top.isNotEmpty ? top : all.take(4).toList();
+    final top = scored.take(8).map((e) => e.key).toList();
+    return top.isNotEmpty ? top : all.take(6).toList();
   }
 
   static String _buildContextBlock(List<ReferenceChunk> chunks) {
@@ -142,24 +152,24 @@ class ReferenceRagService {
     if (retrievedChunks.isEmpty || geminiApiKey.trim().isEmpty) {
       return _fallbackOrderSet(
         title: diagnosis,
-        noteDetail:
-            'Vault references or Gemini API key missing. Upload files in Ref Vault and enter API key to generate reference-grounded orders.',
+        noteDetail: retrievedChunks.isEmpty
+            ? 'No files in Reference Vault yet. Upload reference files in Ref Vault so AI can build orders from your sources.'
+            : 'Enter your Gemini API Key to generate orders from your uploaded Reference Vault files.',
       );
     }
 
     const systemInstruction = """
-You are ED-STAT's strict clinical order-set formatter.
-CRITICAL ANTI-HALLUCINATION RULE:
-1. Build the Doctor's Order EXCLUSIVELY using facts, drug doses, fluids, and diagnostics explicitly written in the PROVIDED REFERENCE CONTEXT.
-2. Append [Source: <file>, p.<page>] to every medication, fluid, and diagnostic order.
-3. If a drug dose or intervention is NOT in the PROVIDED REFERENCE CONTEXT, write: "Not found in your uploaded references — verify manually". NEVER invent doses.
-4. Return ONLY valid JSON matching keys: title, category, is_emergency (bool), primary_survey (airway,breathing,circulation,disability,exposure), secondary_survey (symptoms,allergies,medications,past_history,last_meal,events), working_impression, admission (consent,service,disposition,diet,activity), nursing (o2_support,vitals,neuro_vs,io_monitoring), iv_fluids (list), labs_selected (list), stat_medications (list), maintenance_medications (list), special_orders (list), wof, referrals.
+You are ED-STAT's clinical order-set generator.
+Use the PROVIDED REFERENCE CONTEXT from the user's Reference Vault as the primary clinical reference for medications, doses, monitoring, labs, and special orders.
+For every order grounded in a source chunk, append [Source: <file>, p.<page>].
+If a specific dose is not explicitly stated in the PROVIDED REFERENCE CONTEXT, mark it clearly as "Verify dose per [Source] / clinical reference".
+Return ONLY valid JSON matching keys: title, category, is_emergency (bool), primary_survey (airway,breathing,circulation,disability,exposure), secondary_survey (symptoms,allergies,medications,past_history,last_meal,events), working_impression, admission (consent,service,disposition,diet,activity), nursing (o2_support,vitals,neuro_vs,io_monitoring), iv_fluids (list), labs_selected (list), stat_medications (list), maintenance_medications (list), special_orders (list), wof, referrals.
 """;
 
     try {
       final response = await http.post(
         Uri.parse(
-            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$geminiApiKey'),
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey.trim()}'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           "system_instruction": {
@@ -193,41 +203,51 @@ CRITICAL ANTI-HALLUCINATION RULE:
       return _fallbackOrderSet(
         title: diagnosis,
         noteDetail:
-            'Could not parse AI response from uploaded references. Review and edit manually before saving.',
+            'Unable to reach Gemini or parse response. Review and edit manually before saving.',
       );
     }
   }
 
-  /// Converts an uploaded or pasted Doctor's Note into ED-STAT's structured Doctor's Order
-  /// grounded in Reference Vault files so the physician can edit before saving.
-  static Future<DoctorOrderSet> generateGroundedOrderFromDoctorsNote({
+  /// Assesses uploaded/pasted Doctor's Note using Gemini + Reference Vault to cull out
+  /// VS monitoring, Medication, Laboratory, and Special order, and prepares a copyable
+  /// free-type draft alongside the editable DoctorOrderSet.
+  static Future<DoctorsNoteExtractionResult>
+      generateGroundedOrderFromDoctorsNote({
     required String geminiApiKey,
     required String doctorsNoteText,
     required List<ReferenceChunk> retrievedChunks,
   }) async {
-    if (retrievedChunks.isEmpty || geminiApiKey.trim().isEmpty) {
-      return _fallbackOrderSet(
+    final cleanNote = doctorsNoteText.trim();
+    if (cleanNote.isEmpty || geminiApiKey.trim().isEmpty) {
+      final fallback = _fallbackOrderSet(
         title: "Order from Doctor's Note",
-        noteDetail: doctorsNoteText.trim().isEmpty
-            ? "Upload or paste a Doctor's Note and add Vault references + Gemini API key."
-            : 'Extracted note summary: ${doctorsNoteText.trim()} (Add Vault references & Gemini API key for reference-grounded dosing).',
+        noteDetail: cleanNote.isEmpty
+            ? 'Paste or upload Doctor's Note text.'
+            : cleanNote,
+      );
+      return DoctorsNoteExtractionResult(
+        orderSet: fallback,
+        culledFreeTypeDraft: cleanNote,
       );
     }
 
     const systemInstruction = """
-You are ED-STAT's clinical note-to-order formatter.
-Convert the physician's DOCTOR'S NOTE into ED-STAT's structured Doctor's Order format.
-CRITICAL RULES:
-1. Extract clinical findings, history, and impression from the DOCTOR'S NOTE.
-2. Ground medication doses, fluids, and diagnostics strictly in PROVIDED REFERENCE CONTEXT and append [Source: <file>, p.<page>] whenever present in the Vault.
-3. If a dose or order is NOT in the PROVIDED REFERENCE CONTEXT, write: "Not found in your uploaded references — verify manually". NEVER invent doses.
-4. Return ONLY valid JSON matching keys: title, category, is_emergency (bool), primary_survey (airway,breathing,circulation,disability,exposure), secondary_survey (symptoms,allergies,medications,past_history,last_meal,events), working_impression, admission (consent,service,disposition,diet,activity), nursing (o2_support,vitals,neuro_vs,io_monitoring), iv_fluids (list), labs_selected (list), stat_medications (list), maintenance_medications (list), special_orders (list), wof, referrals.
+You are ED-STAT's clinical note assessor.
+Assess the physician's DOCTOR'S NOTE and cross-check against PROVIDED REFERENCE CONTEXT from the Reference Vault.
+Cull out and organize:
+1. VS / Monitoring (`nursing.vitals`, `nursing.o2_support`)
+2. Medications (`stat_medications`, `maintenance_medications`)
+3. Laboratory / Imaging (`labs_selected`)
+4. Special Orders (`special_orders`)
+Also provide a concise `culled_free_type_draft` string containing the extracted VS monitoring, medications, laboratory, and special orders so the doctor can edit them in the free-type field.
+Append [Source: <file>, p.<page>] when a detail comes from PROVIDED REFERENCE CONTEXT.
+Return ONLY valid JSON matching keys: title, category, is_emergency (bool), primary_survey (airway,breathing,circulation,disability,exposure), secondary_survey (symptoms,allergies,medications,past_history,last_meal,events), working_impression, admission (consent,service,disposition,diet,activity), nursing (o2_support,vitals,neuro_vs,io_monitoring), iv_fluids (list), labs_selected (list), stat_medications (list), maintenance_medications (list), special_orders (list), wof, referrals, culled_free_type_draft (string).
 """;
 
     try {
       final response = await http.post(
         Uri.parse(
-            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$geminiApiKey'),
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey.trim()}'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           "system_instruction": {
@@ -242,7 +262,7 @@ CRITICAL RULES:
               "parts": [
                 {
                   "text":
-                      "DOCTOR'S NOTE:\n$doctorsNoteText\n\nPROVIDED REFERENCE CONTEXT:\n${_buildContextBlock(retrievedChunks)}"
+                      "DOCTOR'S NOTE:\n$cleanNote\n\nPROVIDED REFERENCE CONTEXT:\n${_buildContextBlock(retrievedChunks)}"
                 }
               ]
             }
@@ -256,33 +276,59 @@ CRITICAL RULES:
       final parsed = Map<String, dynamic>.from(jsonDecode(rawJsonText));
       parsed['id'] = const Uuid().v4();
       parsed['updated_at'] = DateTime.now().toUtc().toIso8601String();
-      return DoctorOrderSet.fromJson(parsed);
+      final orderSet = DoctorOrderSet.fromJson(parsed);
+
+      final draftFromAi = (parsed['culled_free_type_draft'] as String?)?.trim();
+      final builtDraft = (draftFromAi != null && draftFromAi.isNotEmpty)
+          ? draftFromAi
+          : [
+              if ((orderSet.nursing['vitals'] ?? '').isNotEmpty)
+                'VS Monitoring: ${orderSet.nursing['vitals']}',
+              if (orderSet.statMedications.isNotEmpty)
+                'STAT Meds: ${orderSet.statMedications.join("; ")}',
+              if (orderSet.maintenanceMedications.isNotEmpty)
+                'Maint Meds: ${orderSet.maintenanceMedications.join("; ")}',
+              if (orderSet.labsSelected.isNotEmpty)
+                'Labs: ${orderSet.labsSelected.join(", ")}',
+              if (orderSet.specialOrders.isNotEmpty)
+                'Special Orders: ${orderSet.specialOrders.join("; ")}',
+            ].join('\n');
+
+      return DoctorsNoteExtractionResult(
+        orderSet: orderSet,
+        culledFreeTypeDraft: builtDraft,
+      );
     } catch (_) {
-      return _fallbackOrderSet(
-        title: "Order from Doctor's Note",
-        noteDetail: doctorsNoteText,
+      return DoctorsNoteExtractionResult(
+        orderSet: _fallbackOrderSet(
+          title: "Order from Doctor's Note",
+          noteDetail: cleanNote,
+        ),
+        culledFreeTypeDraft: cleanNote,
       );
     }
   }
 
-  /// Drafts a new medication entry using ONLY the uploaded Reference Vault documents.
+  /// Uses Gemini + Reference Vault files to autofill medication dosing, route, stock, and notes.
   static Future<CustomMedication?> draftMedicationFromVault({
     required String geminiApiKey,
     required String genericOrQuery,
   }) async {
     final chunks = await searchRelevantChunks(genericOrQuery);
-    if (chunks.isEmpty || geminiApiKey.trim().isEmpty) return null;
+    if (geminiApiKey.trim().isEmpty) return null;
 
     const sys = """
-Extract medication parameters strictly from the PROVIDED REFERENCE CONTEXT for the requested medication.
+You are ED-STAT's medication reference autofill assistant.
+Look into the PROVIDED REFERENCE CONTEXT for the requested medication and extract accurate dosing details.
 Prioritize generic_name; leave brand_name empty "" if not specified.
-Return ONLY valid JSON with keys: generic_name, brand_name, age_group ("Pediatric"|"Adult"|"Both"), route ("Syrup/Suspension"|"IV Push/Infusion"|"Tablet/Capsule"), dose_value (num), dose_unit ("mg/kg/day"|"mg/kg/dose"), frequency (string), divides_per_day (int), max_daily_mg (num), stock_mg (num), stock_ml (num), is_emergency (bool), contraindications (list of strings), notes (string with [Source: <file>, p.<page>]).
+For route, use one of: "Syrup/Suspension", "IV Push/Infusion", "Tablet/Capsule", or "Vial".
+Return ONLY valid JSON with keys: generic_name, brand_name, age_group ("Pediatric"|"Adult"|"Both"), route, dose_value (num), dose_unit ("mg/kg/day"|"mg/kg/dose"), frequency (string), divides_per_day (int), max_daily_mg (num), stock_mg (num), stock_ml (num), is_emergency (bool), contraindications (list of strings), notes (string with [Source: <file>, p.<page>]).
 """;
 
     try {
       final res = await http.post(
         Uri.parse(
-            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$geminiApiKey'),
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey.trim()}'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           "system_instruction": {
@@ -360,7 +406,7 @@ Return ONLY valid JSON with keys: generic_name, brand_name, age_group ("Pediatri
 
     if (hasRenalFlag) {
       suggestions.add(
-          'Renal / CKD / AKI flag detected in history or impression: calculate eGFR / creatinine clearance and verify renally cleared drugs (e.g., beta-lactams, aminoglycosides, anticoagulants, contrast/NSAIDs) against uploaded references${vaultCitations.isNotEmpty ? " ($vaultCitations)" : ""}.');
+          'Renal / CKD / AKI flag detected in history or impression: calculate eGFR / creatinine clearance and verify renally cleared drugs against uploaded references${vaultCitations.isNotEmpty ? " ($vaultCitations)" : ""}.');
     }
 
     if (geminiApiKey != null &&
@@ -453,12 +499,8 @@ ${_buildContextBlock(chunks)}
         'S. CREATININE',
         'S. ELECTROLYTES (NA, K, CL)'
       ],
-      statMedications: [
-        'Not found in your uploaded references — verify manually'
-      ],
-      maintenanceMedications: [
-        'Not found in your uploaded references — verify manually'
-      ],
+      statMedications: [],
+      maintenanceMedications: [],
       specialOrders: [
         'Please inform Attending Physician once received at room and relay all results.'
       ],

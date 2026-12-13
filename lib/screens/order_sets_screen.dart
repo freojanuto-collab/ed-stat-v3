@@ -175,13 +175,14 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
                           final chunks =
                               await ReferenceRagService.searchRelevantChunks(
                                   noteCtrl.text.trim());
-                          final draft =
+                          final extraction =
                               await ReferenceRagService
                                   .generateGroundedOrderFromDoctorsNote(
                             geminiApiKey: apiKeyCtrl.text.trim(),
                             doctorsNoteText: noteCtrl.text.trim(),
                             retrievedChunks: chunks,
                           );
+                          final draft = extraction.orderSet;
                           if (ctx.mounted) Navigator.pop(ctx);
                           if (!mounted) return;
                           final edited =
@@ -189,7 +190,14 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
                             context,
                             MaterialPageRoute(
                               builder: (_) => ManualOrderBuilderScreen(
-                                  initialOrderSet: draft),
+                                initialOrderSet: draft.copyWith(
+                                  specialOrders: [
+                                    ...draft.specialOrders,
+                                    if (extraction.culledFreeTypeDraft.isNotEmpty)
+                                      'Culled Note Draft: ${extraction.culledFreeTypeDraft}',
+                                  ],
+                                ),
+                              ),
                             ),
                           );
                           if (edited != null) {
@@ -267,7 +275,7 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Patient Chart?'),
         content:
-           Text("Delete saved Doctor's Order for \"${p.patientName}\"?"),
+        content: Text("Delete saved Doctor's Order for \"${p.patientName}\"?"),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),

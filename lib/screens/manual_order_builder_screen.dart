@@ -473,9 +473,19 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                   controller: _serviceCtrl,
                   decoration: const InputDecoration(labelText: 'Admitting Service')),
               const SizedBox(height: 8),
-              TextField(
-                  controller: _dispositionCtrl,
-                  decoration: const InputDecoration(labelText: 'Room / Disposition')),
+              _CheckboxGroupWithTextField(
+                label: 'Room / Disposition (Tick or Manual Input)',
+                options: const [
+                  'ER',
+                  'Ward',
+                  'ICU',
+                  'OR',
+                  'DR',
+                  'Observation',
+                  'Transfer',
+                ],
+                controller: _dispositionCtrl,
+              ),
             ],
           ),
 

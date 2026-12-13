@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
+import '../models/medication_model.dart';
 import '../models/order_set_model.dart';
 import '../models/saved_patient_order_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -52,6 +53,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
   bool _addAsStat = true;
   bool _isWeightBasedOrder = false;
   List<String> _rememberedMeds = [];
+  List<CustomMedication> _medBank = [];
+  String _medSearchQuery = '';
+  bool _aiFillingMed = false;
   String? _currentSavedPatientId;
 
   // Individualized WHO High-Risk Red Signs
@@ -110,6 +114,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
     _coMgmtCtrl.text = widget.orderSet?.coManagement ?? '';
     _loadPhysicianProfile();
     _loadRememberedMeds();
+    _loadMedBank();
     _syncFromSavedPatientIfAny();
   }
 
@@ -120,6 +125,11 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
         widget.orderSet?.id != oldWidget.orderSet?.id) {
       _syncFromSavedPatientIfAny();
     }
+  }
+
+  Future<void> _loadMedBank() async {
+    final bank = await LocalDbService.getMedications();
+    if (mounted) setState(() => _medBank = bank);
   }
 
   Future<void> _loadRememberedMeds() async {
@@ -516,12 +526,32 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                   const SizedBox(width: 6),
                   Expanded(
                     flex: 2,
-                    child: TextField(
-                      controller: _roomCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Room / Unit',
-                        isDense: true,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextField(
+                          controller: _roomCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Room / Disposition',
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 2,
+                          children: ['ER', 'Ward', 'ICU', 'OR', 'DR'].map((loc) {
+                            return InkWell(
+                              onTap: () => setState(() => _roomCtrl.text = loc),
+                              child: Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(loc,
+                                    style: const TextStyle(fontSize: 10)),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -884,13 +914,103 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                     Row(
                       children: [
                         Expanded(
-                          child: TextField(
-                            controller: _freeTypeOrderCtrl,
-                            decoration: const InputDecoration(
-                              hintText:
-                                  'Generic name (+ optional brand), dose & frequency...',
-                              isDense: true,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              TextField(
+                                controller: _freeTypeOrderCtrl,
+                                onChanged: (val) =>
+                                    setState(() => _medSearchQuery = val.trim().toLowerCase()),
+                                decoration: InputDecoration(
+                                  hintText:
+                                      'Type generic name to search bank or enter dose & frequency...',
+                                  isDense: true,
+                                  suffixIcon: _aiFillingMed
+                                      ? const Padding(
+                                          padding: EdgeInsets.all(10),
+                                          child: SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2),
+                                          ),
+                                        )
+                                      : IconButton(
+                                          tooltip:
+                                              'AI Autofill from Reference Vault',
+                                          icon: const Icon(Icons.auto_awesome,
+                                              size: 18),
+                                          onPressed: () async {
+                                            final q =
+                                                _freeTypeOrderCtrl.text.trim();
+                                            if (q.isEmpty) return;
+                                            setState(
+                                                () => _aiFillingMed = true);
+                                            final prefs =
+                                                await SharedPreferences
+                                                    .getInstance();
+                                            final key =
+                                                prefs.getString('gemini_api_key') ??
+                                                    '';
+                                            final drafted =
+                                                await ReferenceRagService
+                                                    .draftMedicationFromVault(
+                                              geminiApiKey: key,
+                                              genericOrQuery: q,
+                                            );
+                                            if (!mounted) return;
+                                            setState(
+                                                () => _aiFillingMed = false);
+                                            if (drafted != null) {
+                                              final brandPart = drafted
+                                                      .brandName
+                                                      .trim()
+                                                      .isEmpty
+                                                  ? ''
+                                                  : ' (${drafted.brandName.trim()})';
+                                              _freeTypeOrderCtrl.text =
+                                                  '${drafted.genericName}$brandPart: ${drafted.doseValue} ${drafted.doseUnit} ${drafted.frequency}';
+                                            }
+                                          },
+                                        ),
+                                ),
+                              ),
+                              if (_medSearchQuery.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: _medBank
+                                      .where((m) =>
+                                          m.genericName
+                                              .toLowerCase()
+                                              .contains(_medSearchQuery) ||
+                                          m.brandName
+                                              .toLowerCase()
+                                              .contains(_medSearchQuery))
+                                      .take(5)
+                                      .map((m) {
+                                    final bText = m.brandName.trim().isEmpty
+                                        ? ''
+                                        : ' (${m.brandName.trim()})';
+                                    final filled =
+                                        '${m.genericName}$bText: ${m.doseValue} ${m.doseUnit} ${m.frequency}';
+                                    return ActionChip(
+                                      label: Text(
+                                        'Bank: ${m.genericName}$bText (${m.doseValue} ${m.doseUnit})',
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                      onPressed: () {
+                                        setState(() {
+                                          _freeTypeOrderCtrl.text = filled;
+                                          _medSearchQuery = '';
+                                        });
+                                      },
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                         const SizedBox(width: 6),
