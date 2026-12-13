@@ -1,15 +1,8 @@
-import 'dart:convert';
-import 'dart:io';
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../models/order_set_model.dart';
 import '../models/saved_patient_order_model.dart';
 import '../services/local_db_service.dart';
-import '../services/reference_rag_service.dart';
 import '../theme/app_theme.dart';
-import 'ai_order_generator_modal.dart';
 import 'manual_order_builder_screen.dart';
 
 class OrderSetsScreen extends StatefulWidget {
@@ -49,183 +42,6 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
     }
   }
 
-  Future<void> _openAiGenerator() async {
-    final created = await showModalBottomSheet<DoctorOrderSet>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => const AiOrderGeneratorModal(),
-    );
-    if (created != null) {
-      final editable = await Navigator.push<DoctorOrderSet>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ManualOrderBuilderScreen(initialOrderSet: created),
-        ),
-      );
-      final finalSet = editable ?? created;
-      await LocalDbService.upsertOrderSet(finalSet);
-      await _reloadAll();
-      widget.onSelectOrderForPatient(finalSet);
-    }
-  }
-
-  Future<void> _openDoctorsNoteToOrderModal() async {
-    final noteCtrl = TextEditingController();
-    final prefs = await SharedPreferences.getInstance();
-    final apiKeyCtrl =
-        TextEditingController(text: prefs.getString('gemini_api_key') ?? '');
-    bool converting = false;
-
-    if (!mounted) return;
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.only(
-            left: 16,
-            right: 16,
-            top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(Icons.description_outlined,
-                      color: ClinicalColors.normalGreen),
-                  SizedBox(width: 8),
-                  Text(
-                    "Doctor's Note → Doctor's Order",
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                "Upload or paste your Doctor's Note. Orders are formatted using your Reference Vault files, and you can edit before saving.",
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final picked = await FilePicker.platform.pickFiles(
-                      withData: true,
-                      type: FileType.custom,
-                      allowedExtensions: ['pdf', 'md', 'txt'],
-                    );
-                    if (picked == null || picked.files.isEmpty) return;
-                    final pf = picked.files.first;
-                    String extracted = '';
-                    if (!kIsWeb && pf.path != null) {
-                      final bytes = await File(pf.path!).readAsBytes();
-                      extracted = ReferenceRagService.extractTextFromBytes(
-                          bytes, pf.name);
-                    } else if (pf.bytes != null) {
-                      extracted = ReferenceRagService.extractTextFromBytes(
-                          pf.bytes!, pf.name);
-                    }
-                    if (extracted.isNotEmpty) {
-                      setModalState(() => noteCtrl.text = extracted);
-                    }
-                  },
-                  icon: const Icon(Icons.upload_file, size: 17),
-                  label: const Text("Upload Doctor's Note (.pdf, .md, .txt)"),
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: noteCtrl,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: "Doctor's Note Content",
-                  hintText:
-                      'Paste or upload clinical progress note / consultation note...',
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: apiKeyCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Gemini API Key (Saved Locally)',
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: ClinicalColors.normalGreen,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 13),
-                  ),
-                  onPressed: converting
-                      ? null
-                      : () async {
-                          if (noteCtrl.text.trim().isEmpty) return;
-                          setModalState(() => converting = true);
-                          await prefs.setString(
-                              'gemini_api_key', apiKeyCtrl.text.trim());
-                          final chunks =
-                              await ReferenceRagService.searchRelevantChunks(
-                                  noteCtrl.text.trim());
-                          final extraction =
-                              await ReferenceRagService
-                                  .generateGroundedOrderFromDoctorsNote(
-                            geminiApiKey: apiKeyCtrl.text.trim(),
-                            doctorsNoteText: noteCtrl.text.trim(),
-                            retrievedChunks: chunks,
-                          );
-                          final draft = extraction.orderSet;
-                          if (ctx.mounted) Navigator.pop(ctx);
-                          if (!mounted) return;
-                          final edited =
-                              await Navigator.push<DoctorOrderSet>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ManualOrderBuilderScreen(
-                                initialOrderSet: draft.copyWith(
-                                  specialOrders: [
-                                    ...draft.specialOrders,
-                                    if (extraction.culledFreeTypeDraft.isNotEmpty)
-                                      'Culled Note Draft: ${extraction.culledFreeTypeDraft}',
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                          if (edited != null) {
-                            await LocalDbService.upsertOrderSet(edited);
-                            await _reloadAll();
-                            widget.onSelectOrderForPatient(edited);
-                          }
-                        },
-                  icon: converting
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Icon(Icons.auto_fix_high),
-                  label: Text(converting
-                      ? "Formatting Order from Vault..."
-                      : "Build & Edit Order Before Saving"),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _openManualBuilder({DoctorOrderSet? existing}) async {
     final saved = await Navigator.push<DoctorOrderSet>(
       context,
@@ -240,18 +56,114 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
     }
   }
 
+  void _showQuickOrderReference(DoctorOrderSet item) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        maxChildSize: 0.92,
+        builder: (ctx, ctrl) => Padding(
+          padding: const EdgeInsets.all(16),
+          child: ListView(
+            controller: ctrl,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    item.isEmergency
+                        ? Icons.emergency_outlined
+                        : Icons.assignment_outlined,
+                    color: item.isEmergency
+                        ? ClinicalColors.emergencyRed
+                        : ClinicalColors.normalGreen,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      item.title,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 16),
+              Text('Working Impression: ${item.workingImpression}',
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              Text(
+                  'Disposition: ${item.admission['disposition'] ?? ''} | Diet: ${item.admission['diet'] ?? ''} | Activity: ${item.admission['activity'] ?? ''}'),
+              Text(
+                  'O2: ${item.nursing['o2_support'] ?? ''} | Vitals: ${item.nursing['vitals'] ?? ''}'),
+              if (item.ivFluids.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const Text('IV Fluids:',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                ...item.ivFluids.map((e) => Text('• $e')),
+              ],
+              if (item.labsSelected.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const Text('Labs / Imaging:',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                Text(item.labsSelected.join(', ')),
+              ],
+              if (item.statMedications.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const Text('STAT Medications:',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: ClinicalColors.emergencyRed)),
+                ...item.statMedications.map((e) => Text('• $e')),
+              ],
+              if (item.maintenanceMedications.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const Text('Maintenance / PRN Medications:',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: ClinicalColors.normalGreen)),
+                ...item.maintenanceMedications.map((e) => Text('• $e')),
+              ],
+              if (item.specialOrders.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const Text('Special Orders:',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                ...item.specialOrders.map((e) => Text('• $e')),
+              ],
+              const SizedBox(height: 8),
+              Text('WOF: ${item.wof}',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: ClinicalColors.normalGreen,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  widget.onSelectOrderForPatient(item);
+                },
+                icon: const Icon(Icons.assignment_turned_in_outlined),
+                label: const Text("Load into Active Patient Order"),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _confirmDeleteDiagnosisOrder(DoctorOrderSet item) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Diagnosis Order?'),
-        content: Text(
-            'Remove "${item.title}" from your saved diagnosis order sets?'),
+        title: const Text('Delete Doctor Order Template?'),
+        content: Text('Remove "${item.title}" from your order bank?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: ClinicalColors.emergencyRed,
@@ -274,12 +186,11 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Patient Chart?'),
-        content: Text("Delete saved Doctor's Order for \"${p.patientName}\"?"),
+        content: Text("Delete saved Doctor's Order for "${p.patientName}"?"),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: ClinicalColors.emergencyRed,
@@ -318,38 +229,18 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: _ActionCard(
-                  title: 'AI Diagnosis Order',
-                  subtitle: 'From Reference Vault',
-                  icon: Icons.auto_awesome_outlined,
-                  accent: ClinicalColors.normalGreen,
-                  onTap: _openAiGenerator,
-                ),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: ClinicalColors.normalGreen,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 13),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _ActionCard(
-                  title: "From Doctor's Note",
-                  subtitle: 'Upload & Edit Order',
-                  icon: Icons.description_outlined,
-                  accent: ClinicalColors.inkPrimary,
-                  onTap: _openDoctorsNoteToOrderModal,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _ActionCard(
-                  title: 'New Manual Order',
-                  subtitle: 'Custom Chart & Orders',
-                  icon: Icons.edit_note,
-                  accent: ClinicalColors.emergencyRed,
-                  onTap: () => _openManualBuilder(),
-                ),
-              ),
-            ],
+              onPressed: () => _openManualBuilder(),
+              icon: const Icon(Icons.add_box_outlined),
+              label: const Text("New Manual Doctor's Order Template"),
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -363,7 +254,7 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
           Row(
             children: [
               ChoiceChip(
-                label: Text('Diagnosis Orders (${_allSets.length})'),
+                label: Text("Doctor's Orders (${_allSets.length})"),
                 selected: _viewTab == 'Standing Templates',
                 onSelected: (_) =>
                     setState(() => _viewTab = 'Standing Templates'),
@@ -388,7 +279,7 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
                 ? (filteredPatients.isEmpty
                     ? const Center(
                         child: Text(
-                          "No saved patient orders yet.\nOpen a diagnosis order, enter Patient Name, and tap Save Chart.",
+                          "No saved patient orders yet.\nOpen a Doctor's Order, enter Patient Name, and tap Save Chart.",
                           textAlign: TextAlign.center,
                         ),
                       )
@@ -422,13 +313,6 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
-                                    tooltip: 'Edit Patient Chart',
-                                    icon: const Icon(Icons.edit_outlined,
-                                        size: 19),
-                                    onPressed: () =>
-                                        widget.onSelectSavedPatientOrder(p),
-                                  ),
-                                  IconButton(
                                     tooltip: 'Delete Patient Chart',
                                     icon: const Icon(Icons.delete_outline,
                                         size: 19,
@@ -458,6 +342,7 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
                       return Card(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(
+                          onTap: () => _showQuickOrderReference(item),
                           leading: Icon(
                             item.isEmergency
                                 ? Icons.emergency_outlined
@@ -468,20 +353,20 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
                               style: const TextStyle(
                                   fontWeight: FontWeight.w600, fontSize: 14)),
                           subtitle: Text(
-                            '${item.isEmergency ? "Emergency" : "Routine"} • ${item.statMedications.length} STAT • ${item.labsSelected.length} Labs',
+                            '${item.isEmergency ? "Emergency" : "Routine"} • ${item.statMedications.length} STAT • ${item.labsSelected.length} Labs • Tap for Quick Ref',
                             style: TextStyle(fontSize: 12, color: badgeColor),
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               IconButton(
-                                tooltip: 'Edit Diagnosis Order',
+                                tooltip: 'Edit Order Template',
                                 icon: const Icon(Icons.edit_outlined, size: 19),
                                 onPressed: () =>
                                     _openManualBuilder(existing: item),
                               ),
                               IconButton(
-                                tooltip: 'Delete Diagnosis Order',
+                                tooltip: 'Delete Order Template',
                                 icon: const Icon(Icons.delete_outline,
                                     size: 19,
                                     color: ClinicalColors.emergencyRed),
@@ -505,49 +390,6 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
                   ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ActionCard extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final Color accent;
-  final VoidCallback onTap;
-
-  const _ActionCard({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.accent,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: accent.withOpacity(0.45), width: 1.2),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: accent, size: 22),
-            const SizedBox(height: 6),
-            Text(title,
-                style: TextStyle(
-                    fontWeight: FontWeight.w700, fontSize: 13, color: accent)),
-            const SizedBox(height: 2),
-            Text(subtitle, style: const TextStyle(fontSize: 11)),
-          ],
-        ),
       ),
     );
   }

@@ -8,7 +8,6 @@ import '../theme/app_theme.dart';
 import 'order_sets_screen.dart';
 import 'active_patient_screen.dart';
 import 'dose_calculator_screen.dart';
-import 'reference_vault_screen.dart';
 
 class HomeShell extends StatefulWidget {
   final bool isDarkMode;
@@ -70,7 +69,8 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
-  void _insertCalculatedLineIntoActiveOrder(String line, {required bool isEmergency}) {
+  void _insertCalculatedLineIntoActiveOrder(String line,
+      {required bool isEmergency}) {
     if (_activeOrderSet == null) return;
     setState(() {
       if (isEmergency) {
@@ -83,7 +83,9 @@ class _HomeShellState extends State<HomeShell> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Added to ${isEmergency ? "STAT" : "Maintenance"} Orders'),
-        backgroundColor: isEmergency ? ClinicalColors.emergencyRed : ClinicalColors.normalGreen,
+        backgroundColor: isEmergency
+            ? ClinicalColors.emergencyRed
+            : ClinicalColors.normalGreen,
       ),
     );
   }
@@ -112,8 +114,8 @@ class _HomeShellState extends State<HomeShell> {
             children: [
               Text(
                 sync.isSignedIn
-                    ? 'Signed in as: ${sync.currentUser!.email}\nAll saved patient charts, diagnosis templates, and notes sync automatically to your Google Drive.'
-                    : 'Sign in with your Google Account so every chart and template you edit in any browser or Windows app automatically saves to your Google Drive.',
+                    ? 'Signed in as: ${sync.currentUser!.email}'
+                    : 'Sign in with your Google Account to sync your order bank and medication bank.',
                 style: const TextStyle(fontSize: 12.5),
               ),
               const SizedBox(height: 12),
@@ -122,7 +124,6 @@ class _HomeShellState extends State<HomeShell> {
                 decoration: const InputDecoration(
                   labelText: 'Google OAuth Web Client ID',
                   hintText: 'xxxxxx-xxxxxx.apps.googleusercontent.com',
-                  helperText: 'Required once for browser Google Sign-In',
                   isDense: true,
                 ),
               ),
@@ -199,7 +200,7 @@ class _HomeShellState extends State<HomeShell> {
                   if (ctx.mounted) Navigator.pop(ctx);
                 },
                 icon: const Icon(Icons.copy, size: 16),
-                label: const Text('Copy Manual JSON Backup to Clipboard'),
+                label: const Text('Copy JSON Backup to Clipboard'),
               ),
             ],
           ),
@@ -232,7 +233,6 @@ class _HomeShellState extends State<HomeShell> {
       DoseCalculatorScreen(
         onInsertOrderLine: _insertCalculatedLineIntoActiveOrder,
       ),
-      const ReferenceVaultScreen(),
     ];
 
     return Scaffold(
@@ -342,22 +342,17 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(
             icon: Icon(Icons.folder_outlined),
             selectedIcon: Icon(Icons.folder),
-            label: 'Charts & Sets',
+            label: 'Order Bank',
           ),
           NavigationDestination(
             icon: Icon(Icons.assignment_outlined),
             selectedIcon: Icon(Icons.assignment),
-            label: 'Active Patient',
+            label: 'Active Order',
           ),
           NavigationDestination(
-            icon: Icon(Icons.calculate_outlined),
-            selectedIcon: Icon(Icons.calculate),
-            label: 'Dose & Drip',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book),
-            label: 'Ref Vault',
+            icon: Icon(Icons.medication_outlined),
+            selectedIcon: Icon(Icons.medication),
+            label: 'Med Bank & Drip',
           ),
         ],
       ),

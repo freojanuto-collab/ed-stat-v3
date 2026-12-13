@@ -4,11 +4,10 @@ import 'package:uuid/uuid.dart';
 import '../models/medication_model.dart';
 import '../models/order_set_model.dart';
 import '../models/saved_patient_order_model.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../services/local_db_service.dart';
-import '../services/reference_rag_service.dart';
 import '../theme/app_theme.dart';
 import 'manual_order_builder_screen.dart';
+import '../services/clinical_safety_service.dart';
 import 'pdf_preview_screen.dart';
 
 class ActivePatientScreen extends StatefulWidget {
@@ -33,6 +32,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
   final _ageSexCtrl = TextEditingController();
   final _roomCtrl = TextEditingController(text: 'ER / CCU');
   final _weightCtrl = TextEditingController();
+  final _egfrCtrl = TextEditingController();
   late TextEditingController _dateTimeCtrl;
 
   final _doctorNameCtrl =
@@ -52,13 +52,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
 
   bool _addAsStat = true;
   bool _isWeightBasedOrder = false;
-  List<String> _rememberedMeds = [];
   List<CustomMedication> _medBank = [];
-  String _medSearchQuery = '';
-  bool _aiFillingMed = false;
   String? _currentSavedPatientId;
 
-  // Individualized WHO High-Risk Red Signs
   final List<String> _individualRedSigns = [
     'Stridor',
     'Respiratory distress',
@@ -97,6 +93,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
   ];
 
   double? get _weightKg => double.tryParse(_weightCtrl.text.trim());
+  double? get _egfrMlMin => double.tryParse(_egfrCtrl.text.trim());
 
   @override
   void initState() {
@@ -113,7 +110,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
     _reassessmentCtrl.text = widget.orderSet?.reassessmentNote ?? '';
     _coMgmtCtrl.text = widget.orderSet?.coManagement ?? '';
     _loadPhysicianProfile();
-    _loadRememberedMeds();
     _loadMedBank();
     _syncFromSavedPatientIfAny();
   }
@@ -130,11 +126,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
   Future<void> _loadMedBank() async {
     final bank = await LocalDbService.getMedications();
     if (mounted) setState(() => _medBank = bank);
-  }
-
-  Future<void> _loadRememberedMeds() async {
-    final meds = await LocalDbService.getRememberedMedications();
-    if (mounted) setState(() => _rememberedMeds = meds);
   }
 
   void _syncFromSavedPatientIfAny() {
@@ -316,15 +307,14 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
     widget.onOrderUpdated(updated);
   }
 
-  Future<void> _addMedLineToChart(String rawLine) async {
+  void _addMedLineToChart(String rawLine) {
     if (widget.orderSet == null) return;
     String line = rawLine.trim();
     if (line.isEmpty) return;
 
-    // If weight-based is ticked and user entered a numeric dose before mg/kg/dose or mg/kg/day,
-    // convert into a dynamic `{WEIGHT*dose}` token so weight updates recalculate automatically.
     if (_isWeightBasedOrder && !line.contains('{WEIGHT*')) {
-      final match = RegExp(r'(\d+(?:\.\d+)?)\s*(mg/kg/dose|mg/kg/day|mcg/kg/min)',
+      final match = RegExp(
+              r'(\d+(?:\.\d+)?)\s*(mg/kg/dose|mg/kg/day|mcg/kg/min)',
               caseSensitive: false)
           .firstMatch(line);
       if (match != null) {
@@ -332,9 +322,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
         line = line.replaceFirst(match.group(1)!, '{WEIGHT*$factor}');
       }
     }
-
-    await LocalDbService.rememberMedicationLine(line);
-    await _loadRememberedMeds();
 
     final updated = widget.orderSet!.copyWith();
     if (_addAsStat) {
@@ -345,11 +332,11 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
     widget.onOrderUpdated(updated);
   }
 
-  void _addFreeTypeToActiveOrder() async {
+  void _addFreeTypeToActiveOrder() {
     final text = _freeTypeOrderCtrl.text.trim();
     if (text.isEmpty) return;
     _freeTypeOrderCtrl.clear();
-    await _addMedLineToChart(text);
+    _addMedLineToChart(text);
   }
 
   void _syncOrderFields({bool? checked}) {
@@ -362,53 +349,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
         attendingInformedName: _informedDrCtrl.text.trim(),
         attendingInformedTime: _informedTimeCtrl.text.trim(),
         reassessmentNote: _reassessmentCtrl.text.trim(),
-      ),
-    );
-  }
-
-  Future<void> _runWeightAndRenalRecheck() async {
-    if (widget.orderSet == null) return;
-    if (_weightKg == null || _weightKg! <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-              'Weight (kg) is missing or invalid — enter weight to recheck weight-based doses.'),
-          backgroundColor: ClinicalColors.emergencyRed,
-        ),
-      );
-      return;
-    }
-
-    final prefs = await SharedPreferences.getInstance();
-    final key = prefs.getString('gemini_api_key') ?? '';
-    final guidance = await ReferenceRagService.suggestWeightAndRenalAdjustments(
-      orderSet: widget.orderSet!,
-      weightKg: _weightKg,
-      ageSex: _ageSexCtrl.text.trim(),
-      geminiApiKey: key,
-    );
-
-    if (!mounted) return;
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Weight & eGFR / Renal Recheck'),
-        content: SingleChildScrollView(
-          child: Text('• $guidance', style: const TextStyle(fontSize: 13)),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-          FilledButton(
-            onPressed: () {
-              final updated = widget.orderSet!.copyWith();
-              updated.specialOrders.add('Recheck Note: $guidance');
-              widget.onOrderUpdated(updated);
-              Navigator.pop(ctx);
-            },
-            child: const Text('Append to Special Orders'),
-          ),
-        ],
       ),
     );
   }
@@ -437,6 +377,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
           ageSex: _ageSexCtrl.text.trim(),
           room: _roomCtrl.text.trim(),
           weightKg: _weightKg,
+          egfrMlMin: _egfrMlMin,
           dateTimeStr: _dateTimeCtrl.text.trim(),
           doctorName: _doctorNameCtrl.text.trim(),
           licenseNo: _licenseCtrl.text.trim(),
@@ -497,13 +438,27 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                   ),
                   const SizedBox(width: 6),
                   SizedBox(
-                    width: 80,
+                    width: 76,
                     child: TextField(
                       controller: _weightCtrl,
                       keyboardType: TextInputType.number,
                       onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(
                         labelText: 'Wt (kg)',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: 78,
+                    child: TextField(
+                      controller: _egfrCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'eGFR',
+                        hintText: 'mL/min',
                         isDense: true,
                       ),
                     ),
@@ -632,7 +587,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                 onChanged: (_) => _syncOrderFields(),
                 decoration: const InputDecoration(
                   labelText: 'Co-management (Physician name, then service)',
-                  hintText: 'e.g., Dr. Santos — Cardiology / Nephrology',
                   isDense: true,
                 ),
               ),
@@ -664,12 +618,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                     label: const Text('Save Chart'),
                   ),
                   const Spacer(),
-                  OutlinedButton.icon(
-                    onPressed: _runWeightAndRenalRecheck,
-                    icon: const Icon(Icons.fact_check_outlined, size: 17),
-                    label: const Text('Recheck Wt & eGFR'),
-                  ),
-                  const SizedBox(width: 8),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
                       backgroundColor: ClinicalColors.emergencyRed,
@@ -684,14 +632,63 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
             ],
           ),
         ),
-
         Expanded(
           child: ListView(
             padding: const EdgeInsets.all(12),
             children: [
-              // Individualized High-Risk Red Signs Checkboxes + Custom Encoder
+                            Builder(
+                builder: (context) {
+                  final liveAlerts = ClinicalSafetyService.auditOrderBeforePrint(
+                    orderSet: o,
+                    weightKg: _weightKg,
+                    egfrMlMin: _egfrMlMin,
+                  );
+                  return _MinimalSectionCard(
+                    title:
+                        'MEDICATION GUARDRAILS (DOSE, ROUTE, WEIGHT & AKI/CKD eGFR)',
+                    accent: liveAlerts.isEmpty
+                        ? ClinicalColors.normalGreen
+                        : ClinicalColors.emergencyRed,
+                    child: liveAlerts.isEmpty
+                        ? const Text(
+                            'All medication dose, route, weight cross-check, and AKI/CKD eGFR checks clear.',
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: ClinicalColors.normalGreen,
+                                fontWeight: FontWeight.w600),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: liveAlerts
+                                .map((al) => Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '[${al.category}] ${al.title}: ${al.detail}',
+                                            style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                color: ClinicalColors.emergencyRed),
+                                          ),
+                                          if (al.suggestedAdjustment.isNotEmpty)
+                                            Text(
+                                              'Guardrail: ${al.suggestedAdjustment}',
+                                              style: const TextStyle(
+                                                  fontSize: 11.5),
+                                            ),
+                                        ],
+                                      ),
+                                    ))
+                                .toList(),
+                          ),
+                  );
+                },
+              ),
               _MinimalSectionCard(
-                title: 'HIGH-RISK RED SIGNS (INDIVIDUALIZED + ENCODE CUSTOM)',
+                title: 'HIGH-RISK RED SIGNS',
                 accent: ClinicalColors.emergencyRed,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -737,7 +734,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                           child: TextField(
                             controller: _customRedSignCtrl,
                             decoration: const InputDecoration(
-                              hintText: 'Encode custom high-risk sign...',
+                              hintText: 'Add custom high-risk sign...',
                               isDense: true,
                             ),
                           ),
@@ -756,7 +753,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                   ],
                 ),
               ),
-
               _MinimalSectionCard(
                 title: 'PRIMARY & SECONDARY SURVEY (PROGRESS NOTE)',
                 accent: o.isEmergency
@@ -788,9 +784,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                   ],
                 ),
               ),
-
               _MinimalSectionCard(
-                title: 'O2 SUPPORT & VITALS MONITORING (Tap Checkboxes)',
+                title: 'O2 SUPPORT & VITALS MONITORING',
                 accent: ClinicalColors.normalGreen,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -834,9 +829,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                   ],
                 ),
               ),
-
               _MinimalSectionCard(
-                title: 'LABORATORY & IMAGING (Add Custom or Tap to Remove)',
+                title: 'LABORATORY & IMAGING',
                 accent: ClinicalColors.normalGreen,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -847,8 +841,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                           child: TextField(
                             controller: _customLabCtrl,
                             decoration: const InputDecoration(
-                              hintText:
-                                  'Add lab or imaging (e.g., Serum Lipase, 2D-Echo)...',
+                              hintText: 'Add lab or imaging...',
                               isDense: true,
                             ),
                           ),
@@ -883,29 +876,27 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                   ],
                 ),
               ),
-
-              // Medications with Remembered Autofill & Weight-Based Option
               _MinimalSectionCard(
-                title: 'MEDICATIONS & IV FLUIDS (AUTOFILL + WEIGHT-BASED)',
+                title: 'MEDICATIONS & IV FLUIDS (MANUAL)',
                 accent: ClinicalColors.emergencyRed,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (_rememberedMeds.isNotEmpty) ...[
-                      const Text('Autofill Previously Encoded Medications:',
+                    if (_medBank.isNotEmpty) ...[
+                      const Text('From Medication Bank:',
                           style: TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 11.5)),
                       const SizedBox(height: 4),
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
-                        children: _rememberedMeds.take(10).map((rem) {
+                        children: _medBank.map((m) {
+                          final line =
+                              '${m.genericName}: ${m.doseValue} ${m.doseUnit} ${m.frequency}';
                           return ActionChip(
-                            label: Text('Autofill: ${w(rem)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                            label: Text('+ ${m.genericName}',
                                 style: const TextStyle(fontSize: 11)),
-                            onPressed: () => _addMedLineToChart(rem),
+                            onPressed: () => _addMedLineToChart(line),
                           );
                         }).toList(),
                       ),
@@ -914,103 +905,12 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                     Row(
                       children: [
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              TextField(
-                                controller: _freeTypeOrderCtrl,
-                                onChanged: (val) =>
-                                    setState(() => _medSearchQuery = val.trim().toLowerCase()),
-                                decoration: InputDecoration(
-                                  hintText:
-                                      'Type generic name to search bank or enter dose & frequency...',
-                                  isDense: true,
-                                  suffixIcon: _aiFillingMed
-                                      ? const Padding(
-                                          padding: EdgeInsets.all(10),
-                                          child: SizedBox(
-                                            width: 14,
-                                            height: 14,
-                                            child: CircularProgressIndicator(
-                                                strokeWidth: 2),
-                                          ),
-                                        )
-                                      : IconButton(
-                                          tooltip:
-                                              'AI Autofill from Reference Vault',
-                                          icon: const Icon(Icons.auto_awesome,
-                                              size: 18),
-                                          onPressed: () async {
-                                            final q =
-                                                _freeTypeOrderCtrl.text.trim();
-                                            if (q.isEmpty) return;
-                                            setState(
-                                                () => _aiFillingMed = true);
-                                            final prefs =
-                                                await SharedPreferences
-                                                    .getInstance();
-                                            final key =
-                                                prefs.getString('gemini_api_key') ??
-                                                    '';
-                                            final drafted =
-                                                await ReferenceRagService
-                                                    .draftMedicationFromVault(
-                                              geminiApiKey: key,
-                                              genericOrQuery: q,
-                                            );
-                                            if (!mounted) return;
-                                            setState(
-                                                () => _aiFillingMed = false);
-                                            if (drafted != null) {
-                                              final brandPart = drafted
-                                                      .brandName
-                                                      .trim()
-                                                      .isEmpty
-                                                  ? ''
-                                                  : ' (${drafted.brandName.trim()})';
-                                              _freeTypeOrderCtrl.text =
-                                                  '${drafted.genericName}$brandPart: ${drafted.doseValue} ${drafted.doseUnit} ${drafted.frequency}';
-                                            }
-                                          },
-                                        ),
-                                ),
-                              ),
-                              if (_medSearchQuery.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  children: _medBank
-                                      .where((m) =>
-                                          m.genericName
-                                              .toLowerCase()
-                                              .contains(_medSearchQuery) ||
-                                          m.brandName
-                                              .toLowerCase()
-                                              .contains(_medSearchQuery))
-                                      .take(5)
-                                      .map((m) {
-                                    final bText = m.brandName.trim().isEmpty
-                                        ? ''
-                                        : ' (${m.brandName.trim()})';
-                                    final filled =
-                                        '${m.genericName}$bText: ${m.doseValue} ${m.doseUnit} ${m.frequency}';
-                                    return ActionChip(
-                                      label: Text(
-                                        'Bank: ${m.genericName}$bText (${m.doseValue} ${m.doseUnit})',
-                                        style: const TextStyle(fontSize: 11),
-                                      ),
-                                      onPressed: () {
-                                        setState(() {
-                                          _freeTypeOrderCtrl.text = filled;
-                                          _medSearchQuery = '';
-                                        });
-                                      },
-                                    );
-                                  }).toList(),
-                                ),
-                              ],
-                            ],
+                          child: TextField(
+                            controller: _freeTypeOrderCtrl,
+                            decoration: const InputDecoration(
+                              hintText: 'Type medication, dose & frequency...',
+                              isDense: true,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -1041,7 +941,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                       onChanged: (v) =>
                           setState(() => _isWeightBasedOrder = v ?? false),
                       title: const Text(
-                        'Weight-based medication (auto-scales with patient weight in kg)',
+                        'Scale by patient weight (kg)',
                         style: TextStyle(fontSize: 12),
                       ),
                     ),
@@ -1072,7 +972,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                   ],
                 ),
               ),
-
               _MinimalSectionCard(
                 title: 'SPECIAL ORDERS & REASSESSMENT',
                 accent: ClinicalColors.inkPrimary,
@@ -1087,8 +986,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                             controller: _specialOrderFreeCtrl,
                             maxLines: 3,
                             decoration: const InputDecoration(
-                              hintText:
-                                  'Type special orders, procedures, or apprisal notes here...',
+                              hintText: 'Type special orders...',
                               isDense: true,
                             ),
                           ),
@@ -1121,10 +1019,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                       maxLines: 2,
                       onChanged: (_) => _syncOrderFields(),
                       decoration: const InputDecoration(
-                        labelText:
-                            'Reassessment / Repeat Vitals & Clinical Response',
-                        hintText:
-                            'e.g., Repeat BP 124/78, HR 82, SpO2 98% on NC 3 LPM, pain 2/10...',
+                        labelText: 'Reassessment / Repeat Vitals',
                         isDense: true,
                       ),
                     ),
@@ -1136,11 +1031,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                   ],
                 ),
               ),
-
-              // Only writes to printed/previewed chart if ticked:
-              // "Attending Physician Dr. (Name) informed at (Time)"
               _MinimalSectionCard(
-                title: 'ATTENDING PHYSICIAN NOTIFICATION (END OF ORDER)',
+                title: 'ATTENDING PHYSICIAN NOTIFICATION',
                 accent: ClinicalColors.normalGreen,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1156,10 +1048,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                         style: TextStyle(
                             fontWeight: FontWeight.w700, fontSize: 13),
                       ),
-                      subtitle: const Text(
-                        "Written onto the Doctor's Order chart only when ticked",
-                        style: TextStyle(fontSize: 11),
-                      ),
                     ),
                     const SizedBox(height: 6),
                     Row(
@@ -1171,7 +1059,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                             onChanged: (_) => _syncOrderFields(),
                             decoration: const InputDecoration(
                               labelText: 'Dr. (Name)',
-                              hintText: 'e.g., Santos',
                               isDense: true,
                             ),
                           ),
@@ -1184,7 +1071,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                             onChanged: (_) => _syncOrderFields(),
                             decoration: InputDecoration(
                               labelText: 'At (Time)',
-                              hintText: 'HH:mm',
                               isDense: true,
                               suffixIcon: IconButton(
                                 tooltip: 'Stamp Current Time',

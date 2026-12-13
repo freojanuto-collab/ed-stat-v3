@@ -46,10 +46,9 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   final _quickFreeTypeCtrl = TextEditingController();
   String _quickTargetSection = 'STAT Medications';
 
-  List<CustomMedication> _refMeds = [];
+  List<CustomMedication> _medBank = [];
   bool _isEmergency = true;
 
-  // One-tap multi-select checkbox options (sync directly with editable text fields)
   final List<String> _airwayOptions = [
     'Patent, self-maintained',
     'No stridor or secretions',
@@ -154,25 +153,34 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   @override
   void initState() {
     super.initState();
-    _loadReferenceMeds();
+    _loadMedBank();
     final o = widget.initialOrderSet;
     _isEmergency = o?.isEmergency ?? true;
     _titleCtrl = TextEditingController(text: o?.title ?? '');
     _airwayCtrl = TextEditingController(
-        text: o?.primarySurvey['airway'] ?? 'Patent, self-maintained, No stridor or secretions');
+        text: o?.primarySurvey['airway'] ??
+            'Patent, self-maintained, No stridor or secretions');
     _breathingCtrl = TextEditingController(
-        text: o?.primarySurvey['breathing'] ?? 'Symmetrical chest expansion, Clear breath sounds, SpO2 >= 95% on Room Air');
+        text: o?.primarySurvey['breathing'] ??
+            'Symmetrical chest expansion, Clear breath sounds, SpO2 >= 95% on Room Air');
     _circCtrl = TextEditingController(
-        text: o?.primarySurvey['circulation'] ?? 'Normotensive, Regular rhythm, Strong peripheral pulses, CRT < 2s');
+        text: o?.primarySurvey['circulation'] ??
+            'Normotensive, Regular rhythm, Strong peripheral pulses, CRT < 2s');
     _disabilityCtrl = TextEditingController(
-        text: o?.primarySurvey['disability'] ?? 'GCS 15 (E4V5M6), Pupils 2-3mm EBRTL, No focal neuro deficit');
+        text: o?.primarySurvey['disability'] ??
+            'GCS 15 (E4V5M6), Pupils 2-3mm EBRTL, No focal neuro deficit');
     _exposureCtrl = TextEditingController(
-        text: o?.primarySurvey['exposure'] ?? 'No acute trauma or active bleeding noted');
+        text: o?.primarySurvey['exposure'] ??
+            'No acute trauma or active bleeding noted');
     _sympCtrl = TextEditingController(text: o?.secondarySurvey['symptoms'] ?? '');
-    _allergyCtrl = TextEditingController(text: o?.secondarySurvey['allergies'] ?? 'NKDA');
-    _medsHistCtrl = TextEditingController(text: o?.secondarySurvey['medications'] ?? '');
-    _pmhCtrl = TextEditingController(text: o?.secondarySurvey['past_history'] ?? '');
-    _lastMealCtrl = TextEditingController(text: o?.secondarySurvey['last_meal'] ?? '');
+    _allergyCtrl =
+        TextEditingController(text: o?.secondarySurvey['allergies'] ?? 'NKDA');
+    _medsHistCtrl =
+        TextEditingController(text: o?.secondarySurvey['medications'] ?? '');
+    _pmhCtrl =
+        TextEditingController(text: o?.secondarySurvey['past_history'] ?? '');
+    _lastMealCtrl =
+        TextEditingController(text: o?.secondarySurvey['last_meal'] ?? '');
     _eventsCtrl = TextEditingController(text: o?.secondarySurvey['events'] ?? '');
     _impressionCtrl = TextEditingController(text: o?.workingImpression ?? '');
     _serviceCtrl = TextEditingController(
@@ -206,13 +214,13 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
             'Notify MD for SBP < 90, HR < 60 or > 100, desaturation, or worsening symptoms.');
     _referCtrl = TextEditingController(
         text: o?.referrals ?? 'Refer to specialty service as indicated.');
-    _selectedLabs = Set<String>.from(
-        o?.labsSelected ?? ['CBC, PLATELET COUNT', '12 ECG']);
+    _selectedLabs =
+        Set<String>.from(o?.labsSelected ?? ['CBC, PLATELET COUNT', '12 ECG']);
   }
 
-  Future<void> _loadReferenceMeds() async {
+  Future<void> _loadMedBank() async {
     final list = await LocalDbService.getMedications();
-    if (mounted) setState(() => _refMeds = list);
+    if (mounted) setState(() => _medBank = list);
   }
 
   void _addCustomLab() {
@@ -318,7 +326,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text("Assessment & Doctor's Order Builder"),
+        title: const Text("Manual Doctor's Order Builder"),
         actions: [
           FilledButton.icon(
             style: FilledButton.styleFrom(
@@ -327,7 +335,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
             ),
             onPressed: _save,
             icon: const Icon(Icons.check, size: 18),
-            label: const Text('Apply to Chart'),
+            label: const Text('Save Order'),
           ),
           const SizedBox(width: 10),
         ],
@@ -337,12 +345,13 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
         children: [
           TextField(
             controller: _titleCtrl,
-            decoration: const InputDecoration(labelText: 'Template / Case Title'),
+            decoration: const InputDecoration(labelText: 'Order Title / Diagnosis'),
           ),
           const SizedBox(height: 8),
           Row(
             children: [
-              const Text('Acuity: ', style: TextStyle(fontWeight: FontWeight.w600)),
+              const Text('Acuity: ',
+                  style: TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(width: 8),
               ChoiceChip(
                 label: const Text('Emergency'),
@@ -358,9 +367,8 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
             ],
           ),
           const SizedBox(height: 12),
-
           _SectionCard(
-            title: '1. PRIMARY SURVEY (ABCDE) — Tick Checkboxes or Type Custom',
+            title: '1. PRIMARY SURVEY (ABCDE)',
             accent: ClinicalColors.normalGreen,
             children: [
               _CheckboxGroupWithTextField(
@@ -396,7 +404,6 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
               ),
             ],
           ),
-
           _SectionCard(
             title: '2. SECONDARY SURVEY (SAMPLE) & IMPRESSION',
             accent: ClinicalColors.normalGreen,
@@ -411,38 +418,42 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
               const SizedBox(height: 8),
               TextField(
                   controller: _sympCtrl,
-                  decoration: const InputDecoration(labelText: 'S — Chief Complaint & Symptoms')),
+                  decoration:
+                      const InputDecoration(labelText: 'S — Symptoms')),
               const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
                       child: TextField(
                           controller: _allergyCtrl,
-                          decoration: const InputDecoration(labelText: 'A — Allergies'))),
+                          decoration:
+                              const InputDecoration(labelText: 'A — Allergies'))),
                   const SizedBox(width: 8),
                   Expanded(
                       child: TextField(
                           controller: _lastMealCtrl,
-                          decoration: const InputDecoration(labelText: 'L — Last Meal'))),
+                          decoration: const InputDecoration(
+                              labelText: 'L — Last Meal'))),
                 ],
               ),
               const SizedBox(height: 8),
               TextField(
                   controller: _medsHistCtrl,
-                  decoration: const InputDecoration(labelText: 'M — Home Medications')),
+                  decoration: const InputDecoration(
+                      labelText: 'M — Home Medications')),
               const SizedBox(height: 8),
               TextField(
                   controller: _pmhCtrl,
-                  decoration: const InputDecoration(labelText: 'P — Past Medical History')),
+                  decoration: const InputDecoration(
+                      labelText: 'P — Past Medical History')),
               const SizedBox(height: 8),
               TextField(
                   controller: _eventsCtrl,
-                  decoration: const InputDecoration(labelText: 'E — Events Leading to ER Visit')),
+                  decoration: const InputDecoration(labelText: 'E — Events')),
             ],
           ),
-
           _SectionCard(
-            title: '3. O2 SUPPORT, MONITORING, DIET & ACTIVITY CHECKBOXES',
+            title: '3. O2 SUPPORT, MONITORING, DIET & ACTIVITY',
             accent: ClinicalColors.normalGreen,
             children: [
               _CheckboxGroupWithTextField(
@@ -471,10 +482,11 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
               const Divider(height: 18),
               TextField(
                   controller: _serviceCtrl,
-                  decoration: const InputDecoration(labelText: 'Admitting Service')),
+                  decoration:
+                      const InputDecoration(labelText: 'Admitting Service')),
               const SizedBox(height: 8),
               _CheckboxGroupWithTextField(
-                label: 'Room / Disposition (Tick or Manual Input)',
+                label: 'Room / Disposition',
                 options: const [
                   'ER',
                   'Ward',
@@ -488,9 +500,8 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
               ),
             ],
           ),
-
           _SectionCard(
-            title: '4. LABORATORY & IMAGING (Checkboxes + Manual Add)',
+            title: '4. LABORATORY & IMAGING',
             accent: ClinicalColors.normalGreen,
             children: [
               Row(
@@ -500,7 +511,6 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                       controller: _manualLabCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Add Custom Lab / Imaging',
-                        hintText: 'e.g., Serum Lipase, 2D-Echo with Doppler',
                         isDense: true,
                       ),
                     ),
@@ -539,22 +549,21 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
               ),
             ],
           ),
-
           _SectionCard(
             title: '5. MEDICATIONS & IV FLUIDS',
             accent: ClinicalColors.emergencyRed,
             children: [
-              if (_refMeds.isNotEmpty)
+              if (_medBank.isNotEmpty)
                 Wrap(
                   spacing: 6,
                   runSpacing: 4,
-                  children: _refMeds.map((med) {
+                  children: _medBank.map((med) {
                     return ActionChip(
                       label: Text('+ ${med.genericName}',
                           style: const TextStyle(fontSize: 11.5)),
                       onPressed: () {
                         final line =
-                            '${med.genericName} (${med.brandName}): ${med.notes}';
+                            '${med.genericName}: ${med.doseValue} ${med.doseUnit} ${med.frequency}';
                         if (med.isEmergency || med.route == 'Continuous Drip') {
                           _appendLineToController(_statMedsCtrl, line);
                         } else {
@@ -591,10 +600,11 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                       ]
                           .map((s) => DropdownMenuItem(
                               value: s,
-                              child: Text(s, style: const TextStyle(fontSize: 11))))
+                              child: Text(s,
+                                  style: const TextStyle(fontSize: 11))))
                           .toList(),
-                      onChanged: (v) =>
-                          setState(() => _quickTargetSection = v ?? 'STAT Medications'),
+                      onChanged: (v) => setState(() =>
+                          _quickTargetSection = v ?? 'STAT Medications'),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -620,11 +630,11 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
               TextField(
                 controller: _maintMedsCtrl,
                 maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Maintenance / PRN Medications'),
+                decoration: const InputDecoration(
+                    labelText: 'Maintenance / PRN Medications'),
               ),
             ],
           ),
-
           _SectionCard(
             title: '6. SPECIAL ORDERS',
             accent: ClinicalColors.inkPrimary,
@@ -633,14 +643,15 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                 controller: _specialCtrl,
                 maxLines: 4,
                 decoration: const InputDecoration(
-                  labelText: 'Special Orders (Free Type)',
+                  labelText: 'Special Orders',
                 ),
               ),
               const SizedBox(height: 8),
               TextField(
                 controller: _wofCtrl,
                 maxLines: 2,
-                decoration: const InputDecoration(labelText: 'Watch Out For (WOF)'),
+                decoration:
+                    const InputDecoration(labelText: 'Watch Out For (WOF)'),
               ),
               const SizedBox(height: 8),
               TextField(
@@ -655,8 +666,6 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   }
 }
 
-/// Interactive multi-select checkbox group that automatically syncs checked items
-/// into an editable text field so the physician can combine options + type custom values.
 class _CheckboxGroupWithTextField extends StatefulWidget {
   final String label;
   final List<String> options;
@@ -723,7 +732,7 @@ class _CheckboxGroupWithTextFieldState
         TextField(
           controller: widget.controller,
           onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
+          decoration: const InputDecoration(
             hintText: 'Selected items appear here — edit or add specifics...',
             isDense: true,
           ),

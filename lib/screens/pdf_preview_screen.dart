@@ -12,6 +12,7 @@ class PdfPreviewScreen extends StatefulWidget {
   final String ageSex;
   final String room;
   final double? weightKg;
+  final double? egfrMlMin;
   final String dateTimeStr;
   final String doctorName;
   final String licenseNo;
@@ -25,6 +26,7 @@ class PdfPreviewScreen extends StatefulWidget {
     required this.ageSex,
     required this.room,
     required this.weightKg,
+    this.egfrMlMin,
     required this.dateTimeStr,
     required this.doctorName,
     required this.licenseNo,
@@ -46,6 +48,7 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
     _alerts = ClinicalSafetyService.auditOrderBeforePrint(
       orderSet: widget.orderSet,
       weightKg: widget.weightKg,
+      egfrMlMin: widget.egfrMlMin,
     );
   }
 
@@ -78,7 +81,8 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: ClinicalColors.subtleBorder)),
+              border:
+                  Border(bottom: BorderSide(color: ClinicalColors.subtleBorder)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -96,7 +100,7 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'CLINICAL SAFETY ALERTS DETECTED:',
+                          'MEDICATION GUARDRAILS (DOSE, ROUTE, WEIGHT & AKI/CKD eGFR):',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -105,17 +109,17 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                         ),
                         const SizedBox(height: 4),
                         ..._alerts.map((a) => Padding(
-                              padding: const EdgeInsets.only(bottom: 3),
+                              padding: const EdgeInsets.only(bottom: 4),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('• ${a.title}: ${a.detail}',
+                                  Text('[${a.category}] ${a.title}: ${a.detail}',
                                       style: const TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w600)),
                                   if (a.suggestedAdjustment.isNotEmpty)
                                     Text(
-                                      '   Suggested adjustment: ${a.suggestedAdjustment}',
+                                      '   Guardrail: ${a.suggestedAdjustment}',
                                       style: const TextStyle(
                                           fontSize: 11,
                                           color: ClinicalColors.normalGreen,
@@ -129,7 +133,7 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                   ),
                 ],
                 const Text(
-                  'DISCLAIMER: ED-STAT is a clinical decision-support aid. The ordering physician bears final responsibility for verifying weight, allergies, contraindications, and institutional protocols prior to signing and executing orders.',
+                  'DISCLAIMER: ED-STAT is a manual clinical ordering & dosing aid. Always verify dose, route, patient weight (kg), and AKI/CKD eGFR dose adjustments before signing.',
                   style: TextStyle(fontSize: 11),
                 ),
                 CheckboxListTile(
@@ -140,7 +144,7 @@ class _PdfPreviewScreenState extends State<PdfPreviewScreen> {
                   onChanged: (v) =>
                       setState(() => _disclaimerAccepted = v ?? false),
                   title: const Text(
-                    'I have reviewed the preview and verified all doses, labs, and contraindications.',
+                    'I verified dose, route, weight cross-check, and AKI/CKD eGFR adjustments.',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                 ),

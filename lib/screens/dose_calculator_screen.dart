@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../models/medication_model.dart';
 import '../services/dose_calculator_service.dart';
 import '../services/local_db_service.dart';
-import '../services/reference_rag_service.dart';
 import '../theme/app_theme.dart';
 
 class DoseCalculatorScreen extends StatefulWidget {
@@ -93,7 +91,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     String doseUnit = existing?.doseUnit ?? 'mg/kg/day';
     String ageGroup = existing?.ageGroup ?? 'Pediatric';
     bool isEmergency = existing?.isEmergency ?? false;
-    bool draftingVault = false;
 
     await showDialog(
       context: context,
@@ -105,7 +102,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
 
           return AlertDialog(
             title: Text(existing == null
-                ? 'Add Medication (Generic First)'
+                ? 'Add Medication (Manual)'
                 : 'Edit Medication'),
             content: SingleChildScrollView(
               child: Column(
@@ -115,54 +112,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                       controller: genericCtrl,
                       decoration: const InputDecoration(
                           labelText: 'Generic Name (Required)')),
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                      onPressed: draftingVault
-                          ? null
-                          : () async {
-                              final q = genericCtrl.text.trim();
-                              if (q.isEmpty) return;
-                              setDialogState(() => draftingVault = true);
-                              final prefs =
-                                  await SharedPreferences.getInstance();
-                              final key = prefs.getString('gemini_api_key') ?? '';
-                              final drafted =
-                                  await ReferenceRagService.draftMedicationFromVault(
-                                geminiApiKey: key,
-                                genericOrQuery: q,
-                              );
-                              setDialogState(() {
-                                draftingVault = false;
-                                if (drafted != null) {
-                                  if (drafted.genericName.isNotEmpty) {
-                                    genericCtrl.text = drafted.genericName;
-                                  }
-                                  brandCtrl.text = drafted.brandName;
-                                  doseCtrl.text = drafted.doseValue.toString();
-                                  freqCtrl.text = drafted.frequency;
-                                  dividesCtrl.text =
-                                      drafted.dividesPerDay.toString();
-                                  stockMgCtrl.text = drafted.stockMg.toString();
-                                  stockMlCtrl.text = drafted.stockMl.toString();
-                                  maxMgCtrl.text = drafted.maxDailyMg.toString();
-                                  contraCtrl.text =
-                                      drafted.contraindications.join(', ');
-                                  refNotesCtrl.text = drafted.notes;
-                                  isEmergency = drafted.isEmergency;
-                                  if (allowedRoutes.contains(drafted.route)) {
-                                    route = drafted.route;
-                                  }
-                                }
-                              });
-                            },
-                      icon: const Icon(Icons.menu_book_outlined, size: 16),
-                      label: Text(draftingVault
-                          ? 'Looking Up Reference Vault...'
-                          : 'Auto-Fill from Reference Vault (AI)'),
-                    ),
-                  ),
                   const SizedBox(height: 8),
                   TextField(
                       controller: brandCtrl,
@@ -302,7 +251,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                   TextField(
                     controller: refNotesCtrl,
                     decoration: const InputDecoration(
-                        labelText: 'Reference Source & Dilution Notes'),
+                        labelText: 'Notes / Dilution Instructions'),
                   ),
                 ],
               ),
@@ -350,9 +299,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                         .map((e) => e.trim())
                         .where((e) => e.isNotEmpty)
                         .toList(),
-                    notes: refNotesCtrl.text.trim().isEmpty
-                        ? 'Physician-verified reference protocol'
-                        : refNotesCtrl.text.trim(),
+                    notes: refNotesCtrl.text.trim(),
                     updatedAt: DateTime.now().toUtc().toIso8601String(),
                   );
                   await LocalDbService.upsertMedication(med);
@@ -437,6 +384,10 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                         Text(
                           '24h Total: ${(maintCcHr * 24).toInt()} mL/day | Bolus (10 mL/kg): ${(_weightKg * 10).toInt()} cc',
                           style: const TextStyle(fontSize: 11.5),
+                        ),
+                        const Text(
+                          'Guardrail: Verify dose, route & AKI/CKD eGFR adjustment before ordering.',
+                          style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic),
                         ),
                       ],
                     ),
@@ -730,11 +681,12 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                               '${med.doseValue} ${med.doseUnit} • ${med.ageGroup} • Stock: $stockSummary',
                               style: const TextStyle(fontSize: 12),
                             ),
-                            Text(
-                              med.notes,
-                              style: const TextStyle(
-                                  fontSize: 11, fontStyle: FontStyle.italic),
-                            ),
+                            if (med.notes.trim().isNotEmpty)
+                              Text(
+                                med.notes,
+                                style: const TextStyle(
+                                    fontSize: 11, fontStyle: FontStyle.italic),
+                              ),
                             if (med.contraindications.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 4),
