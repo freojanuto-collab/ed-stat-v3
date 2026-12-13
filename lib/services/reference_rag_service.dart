@@ -222,7 +222,7 @@ Return ONLY valid JSON matching keys: title, category, is_emergency (bool), prim
       final fallback = _fallbackOrderSet(
         title: "Order from Doctor's Note",
         noteDetail: cleanNote.isEmpty
-            ? 'Paste or upload Doctor's Note text.'
+            ? "Paste or upload Doctor's Note text."
             : cleanNote,
       );
       return DoctorsNoteExtractionResult(
@@ -310,12 +310,30 @@ Return ONLY valid JSON matching keys: title, category, is_emergency (bool), prim
   }
 
   /// Uses Gemini + Reference Vault files to autofill medication dosing, route, stock, and notes.
-  static Future<CustomMedication?> draftMedicationFromVault({
+  /// Returns both the drafted medication and a clear status/error message.
+  static Future<Map<String, dynamic>> draftMedicationFromVaultWithStatus({
     required String geminiApiKey,
     required String genericOrQuery,
   }) async {
+    final cleanKey = geminiApiKey.trim();
+    if (cleanKey.isEmpty) {
+      return {
+        'medication': null,
+        'message':
+            'Gemini API key is missing. Enter your Gemini API key in AI Diagnosis Order or Doctor's Note first.',
+      };
+    }
+
+    final allChunks = await LocalDbService.getReferenceChunks();
+    if (allChunks.isEmpty) {
+      return {
+        'medication': null,
+        'message':
+            'No reference files found in Ref Vault. Upload a .pdf, .md, or .txt file in Ref Vault first.',
+      };
+    }
+
     final chunks = await searchRelevantChunks(genericOrQuery);
-    if (geminiApiKey.trim().isEmpty) return null;
 
     const sys = """
 You are ED-STAT's medication reference autofill assistant.
@@ -328,7 +346,7 @@ Return ONLY valid JSON with keys: generic_name, brand_name, age_group ("Pediatri
     try {
       final res = await http.post(
         Uri.parse(
-            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey.trim()}'),
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$cleanKey'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           "system_instruction": {
@@ -350,16 +368,60 @@ Return ONLY valid JSON with keys: generic_name, brand_name, age_group ("Pediatri
           ]
         }),
       );
+
+      if (res.statusCode != 200) {
+        return {
+          'medication': null,
+          'message': 'Gemini API error (${res.statusCode}). Verify your Gemini API key.',
+        };
+      }
+
       final decoded = jsonDecode(res.body);
+      final candidates = decoded['candidates'] as List?;
+      if (candidates == null || candidates.isEmpty) {
+        return {
+          'medication': null,
+          'message': 'No response returned from Gemini for "$genericOrQuery".',
+        };
+      }
+
       final rawText =
-          decoded['candidates'][0]['content']['parts'][0]['text'] as String;
-      final map = Map<String, dynamic>.from(jsonDecode(rawText));
+          candidates[0]['content']['parts'][0]['text'] as String;
+      final cleanedJson = rawText
+          .replaceAll(RegExp(r'^```json\s*', multiLine: true), '')
+          .replaceAll(RegExp(r'^```\s*', multiLine: true), '')
+          .replaceAll(RegExp(r'```$', multiLine: true), '')
+          .trim();
+
+      final map = Map<String, dynamic>.from(jsonDecode(cleanedJson));
       map['id'] = const Uuid().v4();
       map['updated_at'] = DateTime.now().toUtc().toIso8601String();
-      return CustomMedication.fromJson(map);
-    } catch (_) {
-      return null;
+      if ((map['generic_name'] ?? '').toString().trim().isEmpty) {
+        map['generic_name'] = genericOrQuery;
+      }
+
+      final med = CustomMedication.fromJson(map);
+      return {
+        'medication': med,
+        'message': 'Auto-filled "${med.genericName}" from Reference Vault.',
+      };
+    } catch (e) {
+      return {
+        'medication': null,
+        'message': 'Autofill error: $e',
+      };
     }
+  }
+
+  static Future<CustomMedication?> draftMedicationFromVault({
+    required String geminiApiKey,
+    required String genericOrQuery,
+  }) async {
+    final result = await draftMedicationFromVaultWithStatus(
+      geminiApiKey: geminiApiKey,
+      genericOrQuery: genericOrQuery,
+    );
+    return result['medication'] as CustomMedication?;
   }
 
   /// Suggests weight-based or renal (eGFR / CKD / AKI) adjustments using Vault references + AI.
