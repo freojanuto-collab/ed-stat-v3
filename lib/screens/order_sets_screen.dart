@@ -186,7 +186,7 @@ class _OrderSetsScreenState extends State<OrderSetsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Patient Chart?'),
-        content: Text("Delete saved Doctor's Order for "${p.patientName}"?"),
+        content: Text("Delete saved Doctor's Order for \"${p.patientName}\"?"),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
