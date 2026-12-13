@@ -9,7 +9,7 @@ class DoctorOrderSet {
   final Map<String, String> primarySurvey;
   final Map<String, String> secondarySurvey;
   final String workingImpression;
-  final String coManagement; // "Physician name, Service"
+  final String coManagement;
   final Map<String, String> admission;
   final Map<String, String> nursing;
   final List<String> ivFluids;
@@ -98,7 +98,7 @@ class DoctorOrderSet {
       statMedications:
           statMedications ?? List<String>.from(this.statMedications),
       maintenanceMedications:
-          List<String>.from(this.maintenanceMedications),
+          maintenanceMedications ?? List<String>.from(this.maintenanceMedications),
       specialOrders: specialOrders ?? List<String>.from(this.specialOrders),
       reassessmentNote: reassessmentNote ?? this.reassessmentNote,
       wof: wof ?? this.wof,

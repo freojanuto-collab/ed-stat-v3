@@ -1,18 +1,16 @@
 import 'package:flutter/material.dart';
 
 class ClinicalColors {
-  // Minimalist, Eye-Friendly Clinical Palette (Soft Paper & Slate + Muted Semantic Accents)
-  static const Color emergencyRed = Color(0xFFB91C1C); // Muted clinical crimson
-  static const Color normalGreen = Color(0xFF15803D);  // Muted clinical forest green
+  static const Color emergencyRed = Color(0xFFB91C1C);
+  static const Color normalGreen = Color(0xFF15803D);
 
-  static const Color inkPrimary = Color(0xFF1E293B);   // Soft charcoal ink
-  static const Color inkSecondary = Color(0xFF64748B); // Muted slate secondary text
+  static const Color inkPrimary = Color(0xFF1E293B);
+  static const Color inkSecondary = Color(0xFF64748B);
 
-  static const Color paperBg = Color(0xFFF7F7F5);      // Warm off-white paper canvas
-  static const Color cardWhite = Color(0xFFFFFFFF);    // Clean surface card
-  static const Color subtleBorder = Color(0xFFE2E8F0); // Hairline border
+  static const Color paperBg = Color(0xFFF7F7F5);
+  static const Color cardWhite = Color(0xFFFFFFFF);
+  static const Color subtleBorder = Color(0xFFE2E8F0);
 
-  // Night-Shift Dark Mode (Low-glare warm charcoal)
   static const Color nightBg = Color(0xFF121417);
   static const Color nightCard = Color(0xFF1B1E23);
   static const Color nightBorder = Color(0xFF2C313A);
@@ -32,10 +30,19 @@ class AppTheme {
       onPrimary: Colors.white,
     ),
     textTheme: const TextTheme(
-      titleLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.2, color: ClinicalColors.inkPrimary),
-      titleMedium: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: ClinicalColors.inkPrimary),
-      bodyMedium: TextStyle(fontSize: 13.5, height: 1.45, color: ClinicalColors.inkPrimary),
-      bodySmall: TextStyle(fontSize: 12, height: 1.4, color: ClinicalColors.inkSecondary),
+      titleLarge: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
+          color: ClinicalColors.inkPrimary),
+      titleMedium: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: ClinicalColors.inkPrimary),
+      bodyMedium: TextStyle(
+          fontSize: 13.5, height: 1.45, color: ClinicalColors.inkPrimary),
+      bodySmall: TextStyle(
+          fontSize: 12, height: 1.4, color: ClinicalColors.inkSecondary),
     ),
     appBarTheme: const AppBarTheme(
       backgroundColor: ClinicalColors.cardWhite,
@@ -80,10 +87,19 @@ class AppTheme {
       onPrimary: ClinicalColors.nightBg,
     ),
     textTheme: const TextTheme(
-      titleLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.2, color: Color(0xFFF1F5F9)),
-      titleMedium: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFFF1F5F9)),
-      bodyMedium: TextStyle(fontSize: 13.5, height: 1.45, color: Color(0xFFE2E8F0)),
-      bodySmall: TextStyle(fontSize: 12, height: 1.4, color: Color(0xFF94A3B8)),
+      titleLarge: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
+          color: Color(0xFFF1F5F9)),
+      titleMedium: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFFF1F5F9)),
+      bodyMedium: TextStyle(
+          fontSize: 13.5, height: 1.45, color: Color(0xFFE2E8F0)),
+      bodySmall: TextStyle(
+          fontSize: 12, height: 1.4, color: Color(0xFF94A3B8)),
     ),
     appBarTheme: const AppBarTheme(
       backgroundColor: ClinicalColors.nightCard,

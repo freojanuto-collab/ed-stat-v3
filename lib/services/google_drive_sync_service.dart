@@ -10,7 +10,7 @@ class GoogleDriveSyncService extends ChangeNotifier {
   GoogleDriveSyncService._();
 
   static const String _clientIdPrefKey = 'edstat_google_oauth_client_id';
-  static const String _backupFileName = 'ed_stat_cloud_state_v3.json';
+  static const String _backupFileName = 'ed_stat_cloud_state_v4.json';
 
   GoogleSignIn? _googleSignIn;
   GoogleSignInAccount? _currentUser;
@@ -60,9 +60,7 @@ class GoogleDriveSyncService extends ChangeNotifier {
         notifyListeners();
         await pullFromDriveAndMerge();
       }
-    } catch (_) {
-      // Silent sign-in optional; user can tap Sign In manually
-    }
+    } catch (_) {}
   }
 
   Future<bool> signInWithGoogle({String? customClientId}) async {
@@ -117,7 +115,6 @@ class GoogleDriveSyncService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Automatically pushes the full JSON state to Google Drive's private `appDataFolder`
   Future<void> pushToDriveNow() async {
     if (_currentUser == null) return;
     try {
@@ -129,7 +126,6 @@ class GoogleDriveSyncService extends ChangeNotifier {
       final existingFileId = await _findBackupFileId(headers);
 
       if (existingFileId == null) {
-        // Multipart upload to create file in appDataFolder
         const boundary = 'edstat_drive_boundary_2026';
         final metadata = jsonEncode({
           'name': _backupFileName,
@@ -155,7 +151,6 @@ class GoogleDriveSyncService extends ChangeNotifier {
           body: utf8.encode(body),
         );
       } else {
-        // Simple media PATCH update on existing Drive file
         await http.patch(
           Uri.parse(
               'https://www.googleapis.com/upload/drive/v3/files/$existingFileId?uploadType=media'),
@@ -177,7 +172,6 @@ class GoogleDriveSyncService extends ChangeNotifier {
     }
   }
 
-  /// Pulls saved charts, templates, medications & physician profile from Google Drive
   Future<void> pullFromDriveAndMerge() async {
     if (_currentUser == null) return;
     try {
@@ -197,9 +191,7 @@ class GoogleDriveSyncService extends ChangeNotifier {
         _lastSyncedAt = DateTime.now();
         _statusMessage = 'Restored from Google Drive';
       }
-    } catch (_) {
-      // Keep local state if offline
-    } finally {
+    } catch (_) {} finally {
       _isSyncing = false;
       notifyListeners();
     }

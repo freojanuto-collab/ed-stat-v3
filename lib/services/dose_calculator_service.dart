@@ -43,14 +43,15 @@ class DoseCalculatorService {
     required double maxDailyMg,
     required String routeLabel,
   }) {
+    final safeDivides = dividesPerDay <= 0 ? 1 : dividesPerDay;
     double rawDailyMg = isPerDay
         ? (weightKg * doseValue)
-        : (weightKg * doseValue * dividesPerDay);
+        : (weightKg * doseValue * safeDivides);
     bool capped = maxDailyMg > 0 && rawDailyMg > maxDailyMg;
     double effectiveDailyMg = capped ? maxDailyMg : rawDailyMg;
     double singleMg = isPerDay
-        ? (effectiveDailyMg / dividesPerDay)
-        : (capped ? maxDailyMg / dividesPerDay : weightKg * doseValue);
+        ? (effectiveDailyMg / safeDivides)
+        : (capped ? maxDailyMg / safeDivides : weightKg * doseValue);
 
     double mlPerDose = (stockMg > 0) ? (singleMg / stockMg) * stockMl : 0.0;
 
@@ -81,7 +82,8 @@ class DoseCalculatorService {
     int dropFactor = 60,
   }) {
     double ccPerHr = 0.0;
-    double concMcgPerMl = (bagDrugMgOrUnits * 1000.0) / bagVolumeMl;
+    final safeVol = bagVolumeMl <= 0 ? 100.0 : bagVolumeMl;
+    double concMcgPerMl = (bagDrugMgOrUnits * 1000.0) / safeVol;
 
     switch (doseUnit) {
       case 'mcg/kg/min':
@@ -91,16 +93,16 @@ class DoseCalculatorService {
         ccPerHr = (desiredDose * 60.0) / concMcgPerMl;
         break;
       case 'mcg/hr':
-        double mcgPerMl = bagDrugMgOrUnits / bagVolumeMl;
-        ccPerHr = desiredDose / mcgPerMl;
+        double mcgPerMl = bagDrugMgOrUnits / safeVol;
+        ccPerHr = mcgPerMl > 0 ? desiredDose / mcgPerMl : 0.0;
         break;
       case 'mg/hr':
-        double mgPerMl = bagDrugMgOrUnits / bagVolumeMl;
-        ccPerHr = desiredDose / mgPerMl;
+        double mgPerMl = bagDrugMgOrUnits / safeVol;
+        ccPerHr = mgPerMl > 0 ? desiredDose / mgPerMl : 0.0;
         break;
       case 'Units/hr':
-        double unitsPerMl = bagDrugMgOrUnits / bagVolumeMl;
-        ccPerHr = desiredDose / unitsPerMl;
+        double unitsPerMl = bagDrugMgOrUnits / safeVol;
+        ccPerHr = unitsPerMl > 0 ? desiredDose / unitsPerMl : 0.0;
         break;
     }
 
@@ -108,7 +110,7 @@ class DoseCalculatorService {
     final ccRounded = ccPerHr.toStringAsFixed(1);
 
     final orderLine =
-        "$drugName ($bagDrugMgOrUnits in ${bagVolumeMl.toInt()} mL $diluentName): Run at $ccRounded cc/hr ($desiredDose $doseUnit)";
+        "$drugName ($bagDrugMgOrUnits in ${safeVol.toInt()} mL $diluentName): Run at $ccRounded cc/hr ($desiredDose $doseUnit)";
 
     return DripCalculationResult(
       concentrationMcgPerMl: concMcgPerMl,
