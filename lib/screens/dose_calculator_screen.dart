@@ -123,29 +123,16 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                           ? null
                           : () async {
                               final q = genericCtrl.text.trim();
-                              if (q.isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                        'Enter a Generic Name first (e.g., Omeprazole) before tapping Auto-Fill.'),
-                                    backgroundColor: ClinicalColors.emergencyRed,
-                                  ),
-                                );
-                                return;
-                              }
+                              if (q.isEmpty) return;
                               setDialogState(() => draftingVault = true);
                               final prefs =
                                   await SharedPreferences.getInstance();
                               final key = prefs.getString('gemini_api_key') ?? '';
-                              final res = await ReferenceRagService
-                                  .draftMedicationFromVaultWithStatus(
+                              final drafted =
+                                  await ReferenceRagService.draftMedicationFromVault(
                                 geminiApiKey: key,
                                 genericOrQuery: q,
                               );
-                              final drafted =
-                                  res['medication'] as CustomMedication?;
-                              final msg = (res['message'] as String?) ?? '';
-                              if (!ctx.mounted) return;
                               setDialogState(() {
                                 draftingVault = false;
                                 if (drafted != null) {
@@ -153,29 +140,13 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                                     genericCtrl.text = drafted.genericName;
                                   }
                                   brandCtrl.text = drafted.brandName;
-                                  if (drafted.doseValue > 0) {
-                                    doseCtrl.text =
-                                        drafted.doseValue.toString();
-                                  }
-                                  if (drafted.frequency.trim().isNotEmpty) {
-                                    freqCtrl.text = drafted.frequency;
-                                  }
-                                  if (drafted.dividesPerDay > 0) {
-                                    dividesCtrl.text =
-                                        drafted.dividesPerDay.toString();
-                                  }
-                                  if (drafted.stockMg > 0) {
-                                    stockMgCtrl.text =
-                                        drafted.stockMg.toString();
-                                  }
-                                  if (drafted.stockMl > 0) {
-                                    stockMlCtrl.text =
-                                        drafted.stockMl.toString();
-                                  }
-                                  if (drafted.maxDailyMg > 0) {
-                                    maxMgCtrl.text =
-                                        drafted.maxDailyMg.toString();
-                                  }
+                                  doseCtrl.text = drafted.doseValue.toString();
+                                  freqCtrl.text = drafted.frequency;
+                                  dividesCtrl.text =
+                                      drafted.dividesPerDay.toString();
+                                  stockMgCtrl.text = drafted.stockMg.toString();
+                                  stockMlCtrl.text = drafted.stockMl.toString();
+                                  maxMgCtrl.text = drafted.maxDailyMg.toString();
                                   contraCtrl.text =
                                       drafted.contraindications.join(', ');
                                   refNotesCtrl.text = drafted.notes;
@@ -185,16 +156,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                                   }
                                 }
                               });
-                              if (msg.isNotEmpty && mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(msg),
-                                    backgroundColor: drafted != null
-                                        ? ClinicalColors.normalGreen
-                                        : ClinicalColors.emergencyRed,
-                                  ),
-                                );
-                              }
                             },
                       icon: const Icon(Icons.menu_book_outlined, size: 16),
                       label: Text(draftingVault

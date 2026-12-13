@@ -17,26 +17,6 @@ class CustomMedication {
   final String notes;
   final String updatedAt;
 
-  CustomMedication copyWithId(String newId) => CustomMedication(
-        id: newId,
-        genericName: genericName,
-        brandName: brandName,
-        ageGroup: ageGroup,
-        route: route,
-        doseValue: doseValue,
-        doseUnit: doseUnit,
-        frequency: frequency,
-        dividesPerDay: dividesPerDay,
-        maxDailyMg: maxDailyMg,
-        stockMg: stockMg,
-        stockMl: stockMl,
-        diluent: diluent,
-        isEmergency: isEmergency,
-        contraindications: contraindications,
-        notes: notes,
-        updatedAt: updatedAt,
-      );
-
   CustomMedication({
     required this.id,
     required this.genericName,

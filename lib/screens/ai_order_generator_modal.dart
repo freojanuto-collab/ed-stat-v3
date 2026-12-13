@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/order_set_model.dart';
 import '../services/reference_rag_service.dart';
 import '../theme/app_theme.dart';
@@ -12,15 +13,32 @@ class AiOrderGeneratorModal extends StatefulWidget {
 
 class _AiOrderGeneratorModalState extends State<AiOrderGeneratorModal> {
   final _diagnosisController = TextEditingController();
+  final _apiKeyController = TextEditingController();
   bool _isGenerating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadApiKey();
+  }
+
+  Future<void> _loadApiKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    _apiKeyController.text = prefs.getString('gemini_api_key') ?? '';
+  }
 
   Future<void> _generate() async {
     final diag = _diagnosisController.text.trim();
     if (diag.isEmpty) return;
 
     setState(() => _isGenerating = true);
+    final prefs = await SharedPreferences.getInstance();
+    final key = _apiKeyController.text.trim();
+    await prefs.setString('gemini_api_key', key);
+
     final chunks = await ReferenceRagService.searchRelevantChunks(diag);
     final generated = await ReferenceRagService.generateGroundedOrderFromDiagnosis(
+      geminiApiKey: key,
       diagnosis: diag,
       retrievedChunks: chunks,
     );
@@ -48,14 +66,14 @@ class _AiOrderGeneratorModalState extends State<AiOrderGeneratorModal> {
               Icon(Icons.verified_user_outlined, color: ClinicalColors.normalGreen),
               SizedBox(width: 8),
               Text(
-                'Vault & Template Order Generator (Offline)',
+                'Reference-Grounded Order Generator',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
             ],
           ),
           const SizedBox(height: 6),
           const Text(
-            'No API key required — pulls matching orders from your uploaded Ref Vault files and standing order sets.',
+            'Pulls strictly from your uploaded PDFs & Gemini Notes (.pdf, .md, .txt).',
             style: TextStyle(fontSize: 12),
           ),
           const SizedBox(height: 14),
@@ -63,7 +81,15 @@ class _AiOrderGeneratorModalState extends State<AiOrderGeneratorModal> {
             controller: _diagnosisController,
             decoration: const InputDecoration(
               labelText: 'Diagnosis / Clinical Impression',
-              hintText: 'e.g., Acute STEMI, Urosepsis, Gastritis',
+              hintText: 'e.g., Acute STEMI, Pediatric Status Epilepticus',
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _apiKeyController,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'Gemini API Key (Saved Locally)',
             ),
           ),
           const SizedBox(height: 16),
