@@ -252,7 +252,7 @@ Return ONLY valid JSON matching keys: title, category, is_emergency (bool), prim
         body: jsonEncode({
           "system_instruction": {
             "parts": [{"text": systemInstruction}]
-          },
+          },"Paste or upload Doctor's Note text.",
           "generationConfig": {
             "temperature": 0.0,
             "responseMimeType": "application/json"
