@@ -94,6 +94,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     String ageGroup = existing?.ageGroup ?? 'Pediatric';
     bool isEmergency = existing?.isEmergency ?? false;
     bool draftingVault = false;
+    String autofillStatus = '';
 
     await showDialog(
       context: context,
@@ -123,30 +124,56 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                           ? null
                           : () async {
                               final q = genericCtrl.text.trim();
-                              if (q.isEmpty) return;
-                              setDialogState(() => draftingVault = true);
-                              final prefs =
-                                  await SharedPreferences.getInstance();
-                              final key = prefs.getString('gemini_api_key') ?? '';
-                              final drafted =
-                                  await ReferenceRagService.draftMedicationFromVault(
-                                geminiApiKey: key,
+                              if (q.isEmpty) {
+                                setDialogState(() {
+                                  autofillStatus =
+                                      'Enter a Generic Name first (e.g., Paracetamol, Ceftriaxone).';
+                                });
+                                return;
+                              }
+                              setDialogState(() {
+                                draftingVault = true;
+                                autofillStatus = 'Searching Bank & Ref Vault...';
+                              });
+                              final res = await ReferenceRagService
+                                  .draftMedicationFromVaultWithStatus(
                                 genericOrQuery: q,
                               );
+                              final drafted =
+                                  res['medication'] as CustomMedication?;
+                              final msg = (res['message'] as String?) ?? '';
+                              if (!ctx.mounted) return;
                               setDialogState(() {
                                 draftingVault = false;
+                                autofillStatus = msg;
                                 if (drafted != null) {
                                   if (drafted.genericName.isNotEmpty) {
                                     genericCtrl.text = drafted.genericName;
                                   }
                                   brandCtrl.text = drafted.brandName;
-                                  doseCtrl.text = drafted.doseValue.toString();
-                                  freqCtrl.text = drafted.frequency;
-                                  dividesCtrl.text =
-                                      drafted.dividesPerDay.toString();
-                                  stockMgCtrl.text = drafted.stockMg.toString();
-                                  stockMlCtrl.text = drafted.stockMl.toString();
-                                  maxMgCtrl.text = drafted.maxDailyMg.toString();
+                                  if (drafted.doseValue > 0) {
+                                    doseCtrl.text =
+                                        drafted.doseValue.toString();
+                                  }
+                                  if (drafted.frequency.trim().isNotEmpty) {
+                                    freqCtrl.text = drafted.frequency;
+                                  }
+                                  if (drafted.dividesPerDay > 0) {
+                                    dividesCtrl.text =
+                                        drafted.dividesPerDay.toString();
+                                  }
+                                  if (drafted.stockMg > 0) {
+                                    stockMgCtrl.text =
+                                        drafted.stockMg.toString();
+                                  }
+                                  if (drafted.stockMl > 0) {
+                                    stockMlCtrl.text =
+                                        drafted.stockMl.toString();
+                                  }
+                                  if (drafted.maxDailyMg > 0) {
+                                    maxMgCtrl.text =
+                                        drafted.maxDailyMg.toString();
+                                  }
                                   contraCtrl.text =
                                       drafted.contraindications.join(', ');
                                   refNotesCtrl.text = drafted.notes;
@@ -160,9 +187,27 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                       icon: const Icon(Icons.menu_book_outlined, size: 16),
                       label: Text(draftingVault
                           ? 'Looking Up Reference Vault...'
-                          : 'Auto-Fill from Reference Vault (AI)'),
+                          : 'Auto-Fill from Reference Vault'),
                     ),
                   ),
+                  if (autofillStatus.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: ClinicalColors.normalGreen.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: ClinicalColors.normalGreen.withOpacity(0.35)),
+                      ),
+                      child: Text(
+                        autofillStatus,
+                        style: const TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   TextField(
                       controller: brandCtrl,

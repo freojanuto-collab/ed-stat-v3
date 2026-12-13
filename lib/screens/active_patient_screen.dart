@@ -952,12 +952,17 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                                             final key =
                                                 prefs.getString('gemini_api_key') ??
                                                     '';
-                                            final drafted =
+                                            final res =
                                                 await ReferenceRagService
-                                                    .draftMedicationFromVault(
+                                                    .draftMedicationFromVaultWithStatus(
                                               geminiApiKey: key,
                                               genericOrQuery: q,
                                             );
+                                            final drafted = res['medication']
+                                                as CustomMedication?;
+                                            final msg =
+                                                (res['message'] as String?) ??
+                                                    '';
                                             if (!mounted) return;
                                             setState(
                                                 () => _aiFillingMed = false);
@@ -970,6 +975,20 @@ class _ActivePatientScreenState extends State<ActivePatientScreen> {
                                                   : ' (${drafted.brandName.trim()})';
                                               _freeTypeOrderCtrl.text =
                                                   '${drafted.genericName}$brandPart: ${drafted.doseValue} ${drafted.doseUnit} ${drafted.frequency}';
+                                            }
+                                            if (msg.isNotEmpty && mounted) {
+                                              ScaffoldMessenger.of(context)
+                                                  .showSnackBar(
+                                                SnackBar(
+                                                  content: Text(msg),
+                                                  backgroundColor:
+                                                      drafted != null
+                                                          ? ClinicalColors
+                                                              .normalGreen
+                                                          : ClinicalColors
+                                                              .emergencyRed,
+                                                ),
+                                              );
                                             }
                                           },
                                         ),
