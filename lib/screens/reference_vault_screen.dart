@@ -69,58 +69,6 @@ class _ReferenceVaultScreenState extends State<ReferenceVaultScreen> {
     }
   }
 
-  Future<void> _openPasteNotesDialog() async {
-    final titleCtrl = TextEditingController(text: 'Notebook_Notes.txt');
-    final bodyCtrl = TextEditingController();
-
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Paste Clinical Notes into Vault'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(labelText: 'Note Label / Title'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: bodyCtrl,
-                maxLines: 6,
-                decoration: const InputDecoration(
-                  labelText: 'Paste Protocol / Drug Dosing Notes',
-                  hintText: 'Paste notes here — no API key required...',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: ClinicalColors.normalGreen,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () async {
-              if (bodyCtrl.text.trim().isEmpty) return;
-              await ReferenceRagService.ingestRawTextNote(
-                title: titleCtrl.text.trim(),
-                rawText: bodyCtrl.text.trim(),
-              );
-              await _loadChunks();
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Save to Vault'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final Map<String, int> fileCounts = {};
@@ -145,7 +93,7 @@ class _ReferenceVaultScreenState extends State<ReferenceVaultScreen> {
                           color: ClinicalColors.normalGreen),
                       SizedBox(width: 8),
                       Text(
-                        'Reference Vault (.pdf, .md, .txt + Paste)',
+                        'Reference Vault (.pdf, .md, .txt)',
                         style: TextStyle(
                             fontWeight: FontWeight.w700, fontSize: 15),
                       ),
@@ -153,32 +101,23 @@ class _ReferenceVaultScreenState extends State<ReferenceVaultScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    '100% offline / no API key needed. Upload clinical files or paste notes so medication autofill and order generation match from your vault.',
+                    "Upload clinical CPG PDFs or exported Gemini / NotebookLM notes (.md / .txt). AI Doctor's Orders will cite ONLY your uploaded documents.",
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: ClinicalColors.normalGreen,
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed: _isUploading ? null : _pickAndIngestFiles,
-                          icon: const Icon(Icons.upload_file),
-                          label: Text(_isUploading
-                              ? 'Indexing...'
-                              : 'Add File (.pdf, .md, .txt)'),
-                        ),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: ClinicalColors.normalGreen,
+                        foregroundColor: Colors.white,
                       ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        onPressed: _openPasteNotesDialog,
-                        icon: const Icon(Icons.paste, size: 17),
-                        label: const Text('Paste Notes'),
-                      ),
-                    ],
+                      onPressed: _isUploading ? null : _pickAndIngestFiles,
+                      icon: const Icon(Icons.upload_file),
+                      label: Text(_isUploading
+                          ? 'Indexing Document...'
+                          : 'Add PDF or Note File (.pdf, .md, .txt)'),
+                    ),
                   ),
                 ],
               ),
@@ -194,8 +133,7 @@ class _ReferenceVaultScreenState extends State<ReferenceVaultScreen> {
             child: fileCounts.isEmpty
                 ? const Center(
                     child: Text(
-                      """No reference files uploaded yet.
-Tap Add File or Paste Notes above to index your references.""",
+                      'No reference files uploaded yet.\nTap Add PDF or Note File above to index your CPGs.',
                       textAlign: TextAlign.center,
                     ),
                   )
