@@ -222,7 +222,7 @@ Return ONLY valid JSON matching keys: title, category, is_emergency (bool), prim
       final fallback = _fallbackOrderSet(
         title: "Order from Doctor's Note",
         noteDetail: cleanNote.isEmpty
-            ? "Paste or upload Doctor's Note text."
+            ? 'Paste or upload Doctor's Note text.'
             : cleanNote,
       );
       return DoctorsNoteExtractionResult(
