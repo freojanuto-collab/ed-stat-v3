@@ -108,6 +108,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     'CPAP',
     'BiPAP',
     'Mechanical Ventilator',
+    'Intubation',
   ];
 
   final List<String> _quickMonitoringCheckboxes = [
@@ -276,8 +277,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     return '$doseText • ${med.route}$durationPart$freqPart';
   }
 
-  /// Builds the exact order line from a Medication Bank entry,
-  /// automatically calculating weight-based doses if patient weight is entered.
   String _buildFormattedMedOrderLine(CustomMedication med,
       {double? overrideWeight}) {
     final name = _formatMedDisplayTitle(med);
@@ -578,15 +577,24 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
   void _selectO2Checkbox(String item) {
     if (widget.orderSet == null) return;
+    if (item == 'Intubation') {
+      _openIntubationProtocolDialog();
+      return;
+    }
+
     final updated = widget.orderSet!.copyWith();
     if (item == 'CPAP') {
+      _forIntubation = false;
       updated.nursing['o2_support'] = _composeCpapOrder();
     } else if (item == 'BiPAP') {
+      _forIntubation = false;
       updated.nursing['o2_support'] = _composeBipapOrder();
     } else if (item == 'Mechanical Ventilator') {
+      _forIntubation = false;
       _recalculateVentVtFromHeight();
       updated.nursing['o2_support'] = _composeMechVentOrder();
     } else {
+      _forIntubation = false;
       updated.nursing['o2_support'] = item;
     }
     widget.onOrderUpdated(updated);
@@ -605,9 +613,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     widget.onOrderUpdated(updated);
   }
 
-  /// Opens the Intubation Protocol configurator where RSI medications are
-  /// displayed as one-tap Wrap chips (like the Medication Bank chips) and
-  /// auto-compute exact total dose and mL volume from Wt (kg) x mkdose.
+  /// Pops out the complete Intubation Protocol dialog when the Intubation chip
+  /// in O2 Support is clicked.
   Future<void> _openIntubationProtocolDialog() async {
     if (widget.orderSet == null) return;
     await _loadMedBank();
@@ -645,7 +652,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     final ettDepthCtrl = TextEditingController(text: '21');
     String tubeChoice = 'NGT';
 
-    // Compact RSI Preset Chips with mkdose & stock concentration for auto-compute
     final List<_RsiDrugOption> rsiOptions = [
       // Pre-Treatment
       const _RsiDrugOption(
@@ -914,7 +920,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
           return AlertDialog(
             title: const Text(
-              'Plan: Patient for Intubation (Auto-Computed RSI & IBW Vt)',
+              'Intubation Orders (Auto-Computed RSI Chips & IBW Vt)',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
             content: SizedBox(
@@ -923,7 +929,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Anthropometrics for IBW & Weight-based RSI
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
@@ -1326,7 +1331,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
     if (applied != true || !mounted || widget.orderSet == null) return;
 
-    // Sync height & weight back to main header
     if (modalHeightCtrl.text.trim().isNotEmpty) {
       _heightCtrl.text = modalHeightCtrl.text.trim();
     }
@@ -1350,12 +1354,12 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       }
     }
 
-    // 2. Update O2 Support / Mechanical Ventilation with IBW-calculated Vt
+    // 2. Update O2 Support with Intubation + Mechanical Ventilation settings
     final ibwTag = ibw != null
         ? ' [IBW ${ibw.toStringAsFixed(1)} kg @ ${_cleanNumber(modalMlPerKg)} mL/kg]'
         : '';
     final ventOrder =
-        'Mechanical Ventilator ($intubVentMode, Vt ${intubVtCtrl.text.trim()} mL$ibwTag, RR ${intubRrCtrl.text.trim()}/min, FiO2 ${intubFio2Ctrl.text.trim()}%, PEEP ${intubPeepCtrl.text.trim()} cmH2O, target SpO2 92-96%)';
+        'Intubation -> Mechanical Ventilator ($intubVentMode, Vt ${intubVtCtrl.text.trim()} mL$ibwTag, RR ${intubRrCtrl.text.trim()}/min, FiO2 ${intubFio2Ctrl.text.trim()}%, PEEP ${intubPeepCtrl.text.trim()} cmH2O, target SpO2 92-96%)';
     updated.nursing['o2_support'] = ventOrder;
 
     // 3. Update Monitoring
@@ -1523,7 +1527,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     final lower = currentO2.toLowerCase();
     final isCpap = lower.startsWith('cpap');
     final isBipap = lower.startsWith('bipap');
-    final isMechVent = lower.startsWith('mechanical ventilator');
+    final isIntubation = lower.startsWith('intubation') || _forIntubation;
+    final isMechVent =
+        lower.startsWith('mechanical ventilator') || isIntubation;
 
     if (!isCpap && !isBipap && !isMechVent) {
       return const SizedBox.shrink();
@@ -1535,24 +1541,52 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: ClinicalColors.normalGreen.withOpacity(0.06),
+        color: isIntubation
+            ? ClinicalColors.emergencyRed.withOpacity(0.06)
+            : ClinicalColors.normalGreen.withOpacity(0.06),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: ClinicalColors.normalGreen.withOpacity(0.35)),
+        border: Border.all(
+          color: isIntubation
+              ? ClinicalColors.emergencyRed.withOpacity(0.45)
+              : ClinicalColors.normalGreen.withOpacity(0.35),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            isCpap
-                ? 'CPAP Settings (Single Continuous Pressure)'
-                : isBipap
-                    ? 'BiPAP Settings (Bilevel IPAP / EPAP)'
-                    : 'Mechanical Ventilator Settings (Vt = IBW x mL/kg)',
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 12,
-              color: ClinicalColors.normalGreen,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isCpap
+                      ? 'CPAP Settings (Single Continuous Pressure)'
+                      : isBipap
+                          ? 'BiPAP Settings (Bilevel IPAP / EPAP)'
+                          : isIntubation
+                              ? 'Intubation & Mechanical Ventilator Settings (Vt = IBW x mL/kg)'
+                              : 'Mechanical Ventilator Settings (Vt = IBW x mL/kg)',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                    color: isIntubation
+                        ? ClinicalColors.emergencyRed
+                        : ClinicalColors.normalGreen,
+                  ),
+                ),
+              ),
+              if (isIntubation)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: ClinicalColors.emergencyRed,
+                    side: const BorderSide(color: ClinicalColors.emergencyRed),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: _openIntubationProtocolDialog,
+                  icon: const Icon(Icons.edit_note, size: 16),
+                  label: const Text('Edit RSI / ETT Details',
+                      style: TextStyle(fontSize: 11)),
+                ),
+            ],
           ),
           const SizedBox(height: 8),
           if (isCpap)
@@ -2410,44 +2444,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      decoration: BoxDecoration(
-                        color: _forIntubation
-                            ? ClinicalColors.emergencyRed.withOpacity(0.10)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: _forIntubation
-                              ? ClinicalColors.emergencyRed
-                              : ClinicalColors.subtleBorder,
-                        ),
-                      ),
-                      child: CheckboxListTile(
-                        dense: true,
-                        activeColor: ClinicalColors.emergencyRed,
-                        value: _forIntubation,
-                        onChanged: (val) {
-                          if (val == true) {
-                            _openIntubationProtocolDialog();
-                          } else {
-                            setState(() => _forIntubation = false);
-                          }
-                        },
-                        title: const Text(
-                          'Plan: Patient for Intubation (Auto-Computed RSI Chips & IBW Vt)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12.5,
-                            color: ClinicalColors.emergencyRed,
-                          ),
-                        ),
-                        subtitle: const Text(
-                          'One-tap RSI medication options auto-calculated from Wt (kg) x mkdose, plus IBW-guided Vt (6-8 mL/kg)',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                      ),
-                    ),
                     const Text('O2 Support:',
                         style: TextStyle(
                             fontWeight: FontWeight.w700, fontSize: 12)),
@@ -2462,11 +2458,30 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             (opt == 'BiPAP' && lowerO2.startsWith('bipap')) ||
                             (opt == 'Mechanical Ventilator' &&
                                 lowerO2.startsWith('mechanical ventilator')) ||
+                            (opt == 'Intubation' &&
+                                (lowerO2.startsWith('intubation') ||
+                                    _forIntubation)) ||
                             currentO2 == opt;
                         return FilterChip(
-                          label:
-                              Text(opt, style: const TextStyle(fontSize: 11.5)),
+                          label: Text(
+                            opt,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: opt == 'Intubation'
+                                  ? FontWeight.w700
+                                  : FontWeight.normal,
+                              color: opt == 'Intubation'
+                                  ? ClinicalColors.emergencyRed
+                                  : null,
+                            ),
+                          ),
                           selected: selected,
+                          selectedColor: opt == 'Intubation'
+                              ? ClinicalColors.emergencyRed.withOpacity(0.16)
+                              : null,
+                          checkmarkColor: opt == 'Intubation'
+                              ? ClinicalColors.emergencyRed
+                              : null,
                           onSelected: (_) => _selectO2Checkbox(opt),
                         );
                       }).toList(),
