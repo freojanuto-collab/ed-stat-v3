@@ -30,6 +30,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   late TextEditingController _eventsCtrl;
   late TextEditingController _impressionCtrl;
   late TextEditingController _serviceCtrl;
+  late TextEditingController _roomCtrl;
   late TextEditingController _dispositionCtrl;
   late TextEditingController _dietCtrl;
   late TextEditingController _activityCtrl;
@@ -124,6 +125,23 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     'Fall precautions',
   ];
 
+  final List<String> _roomOptions = [
+    'ER',
+    'CCU',
+    'ICU',
+    'Ward',
+    'OR',
+    'DR',
+    'Observation',
+  ];
+
+  final List<String> _dispositionOptions = [
+    'Admit',
+    'Transfer',
+    'Discharge',
+    'HAMA',
+  ];
+
   final List<String> _availableLabs = [
     'CBC, PLATELET COUNT',
     'BLOOD TYPING',
@@ -188,8 +206,15 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     _serviceCtrl = TextEditingController(
         text: o?.admission['service'] ??
             'Please admit under the service of Dr. ______________; inform AP once admitted.');
+    _roomCtrl = TextEditingController(
+        text: (o?.admission['room'] ?? '').isNotEmpty
+            ? o!.admission['room']!
+            : 'ER');
+    final existingDisp = o?.admission['disposition'] ?? '';
     _dispositionCtrl = TextEditingController(
-        text: o?.admission['disposition'] ?? 'ER / Ward / ICU');
+        text: _dispositionOptions.contains(existingDisp)
+            ? existingDisp
+            : (existingDisp.isEmpty ? 'Admit' : existingDisp));
     _dietCtrl = TextEditingController(
         text: o?.admission['diet'] ?? 'DAT (Diet as Tolerated)');
     _activityCtrl = TextEditingController(
@@ -236,6 +261,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     _eventsCtrl.dispose();
     _impressionCtrl.dispose();
     _serviceCtrl.dispose();
+    _roomCtrl.dispose();
     _dispositionCtrl.dispose();
     _dietCtrl.dispose();
     _activityCtrl.dispose();
@@ -271,10 +297,49 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     setState(() => _medBank = deduplicated);
   }
 
+  String _cleanNumber(double value) {
+    return value % 1 == 0 ? value.toInt().toString() : value.toString();
+  }
+
+  String _extractInfusionDuration(CustomMedication med) {
+    final note = med.notes.trim();
+    if (note.toLowerCase().startsWith('duration:')) {
+      final raw = note.substring('duration:'.length).trim();
+      final firstPart = raw.split('|').first.trim();
+      if (firstPart.isNotEmpty) return firstPart;
+    }
+    return '1hr';
+  }
+
+  String _formatDoseBadge(CustomMedication med) {
+    final cleanDose = _cleanNumber(med.doseValue);
+    if (med.doseUnit == 'mg/dose' || med.doseUnit == 'g/dose') {
+      return '$cleanDose ${med.doseUnit.replaceAll('/dose', '')}';
+    }
+    return '$cleanDose ${med.doseUnit}';
+  }
+
   void _selectMedicationFromBank(CustomMedication med) {
-    final line =
-        '${med.genericName}: ${med.doseValue} ${med.doseUnit} ${med.frequency}';
-    if (med.isEmergency || med.route == 'Continuous Drip') {
+    final doseDisplay = _formatDoseBadge(med);
+    final routeText = med.route.trim();
+    final isInfusion = routeText.toLowerCase().contains('infusion');
+    final freqPart =
+        med.frequency.trim().isEmpty ? '' : ' ${med.frequency.trim()}';
+
+    final String line;
+    if (isInfusion) {
+      final duration = _extractInfusionDuration(med);
+      line =
+          '${med.genericName}: $doseDisplay IV as an infusion to run for $duration$freqPart'
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
+    } else {
+      line = '${med.genericName}: $doseDisplay $routeText$freqPart'
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+    }
+
+    if (med.isEmergency || routeText.toLowerCase().contains('drip')) {
       _appendLineToController(_statMedsCtrl, line);
     } else {
       _appendLineToController(_maintMedsCtrl, line);
@@ -351,7 +416,8 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
         'consent':
             'Patient seen and examined, please secure consent for admission and care.',
         'service': _serviceCtrl.text,
-        'disposition': _dispositionCtrl.text,
+        'room': _roomCtrl.text.trim(),
+        'disposition': _dispositionCtrl.text.trim(),
         'diet': _dietCtrl.text,
         'activity': _activityCtrl.text,
       },
@@ -388,7 +454,8 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     if (_medBank.isEmpty) return const SizedBox.shrink();
 
     final quickPickMeds = _medBank
-        .where((m) => m.isEmergency || m.route == 'Continuous Drip')
+        .where((m) =>
+            m.isEmergency || m.route.trim().toLowerCase().contains('drip'))
         .take(6)
         .toList();
 
@@ -408,9 +475,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                 med.genericName.toLowerCase().contains(query) ||
                 med.route.toLowerCase().contains(query) ||
                 med.frequency.toLowerCase().contains(query) ||
-                '${med.doseValue} ${med.doseUnit}'
-                    .toLowerCase()
-                    .contains(query));
+                _formatDoseBadge(med).toLowerCase().contains(query));
           },
           onSelected: _selectMedicationFromBank,
           fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
@@ -422,7 +487,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                 labelText:
                     'Search Medication Bank (${_medBank.length} loaded)...',
                 hintText:
-                    'Type drug name, dose, or route (e.g., Ceftriaxone, Drip)',
+                    'Type drug name, dose, or route (e.g., Ceftriaxone, IV Push, Drip)',
                 prefixIcon: const Icon(Icons.search, size: 20),
                 suffixIcon: controller.text.isNotEmpty
                     ? IconButton(
@@ -456,10 +521,9 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final med = options.elementAt(index);
-                      final targetLabel =
-                          (med.isEmergency || med.route == 'Continuous Drip')
-                              ? 'STAT'
-                              : 'Maint';
+                      final isStat = med.isEmergency ||
+                          med.route.trim().toLowerCase().contains('drip');
+                      final targetLabel = isStat ? 'STAT' : 'Maint';
                       return ListTile(
                         dense: true,
                         visualDensity: VisualDensity.compact,
@@ -471,7 +535,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                           ),
                         ),
                         subtitle: Text(
-                          '${med.doseValue} ${med.doseUnit} • ${med.route} • ${med.frequency}',
+                          '${_formatDoseBadge(med)} • ${med.route} • ${med.frequency}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11.5),
@@ -482,7 +546,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: (targetLabel == 'STAT'
+                            color: (isStat
                                     ? ClinicalColors.emergencyRed
                                     : ClinicalColors.normalGreen)
                                 .withOpacity(0.12),
@@ -493,7 +557,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                             style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w700,
-                              color: targetLabel == 'STAT'
+                              color: isStat
                                   ? ClinicalColors.emergencyRed
                                   : ClinicalColors.normalGreen,
                             ),
@@ -690,19 +754,19 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                   controller: _serviceCtrl,
                   decoration:
                       const InputDecoration(labelText: 'Admitting Service')),
-              const SizedBox(height: 8),
-              _CheckboxGroupWithTextField(
-                label: 'Room / Disposition',
-                options: const [
-                  'ER',
-                  'Ward',
-                  'ICU',
-                  'OR',
-                  'DR',
-                  'Observation',
-                  'Transfer',
-                ],
+              const SizedBox(height: 12),
+              _SingleSelectChipsWithTextField(
+                label: 'Room / Unit',
+                options: _roomOptions,
+                controller: _roomCtrl,
+                hintText: 'Select unit or type specific room/bed (e.g., ER / CCU)...',
+              ),
+              const Divider(height: 18),
+              _SingleSelectChipsWithTextField(
+                label: 'Disposition',
+                options: _dispositionOptions,
                 controller: _dispositionCtrl,
+                hintText: 'Select disposition (Admit, Transfer, Discharge, HAMA)...',
               ),
             ],
           ),
@@ -849,6 +913,67 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SingleSelectChipsWithTextField extends StatefulWidget {
+  final String label;
+  final List<String> options;
+  final TextEditingController controller;
+  final String hintText;
+
+  const _SingleSelectChipsWithTextField({
+    required this.label,
+    required this.options,
+    required this.controller,
+    required this.hintText,
+  });
+
+  @override
+  State<_SingleSelectChipsWithTextField> createState() =>
+      _SingleSelectChipsWithTextFieldState();
+}
+
+class _SingleSelectChipsWithTextFieldState
+    extends State<_SingleSelectChipsWithTextField> {
+  @override
+  Widget build(BuildContext context) {
+    final currentLower = widget.controller.text.trim().toLowerCase();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(widget.label,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: widget.options.map((opt) {
+            final isSelected = currentLower == opt.toLowerCase();
+            return ChoiceChip(
+              label: Text(opt, style: const TextStyle(fontSize: 11.5)),
+              selected: isSelected,
+              selectedColor: ClinicalColors.normalGreen.withOpacity(0.16),
+              onSelected: (_) {
+                setState(() {
+                  widget.controller.text = opt;
+                });
+              },
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          controller: widget.controller,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: widget.hintText,
+            isDense: true,
+          ),
+        ),
+      ],
     );
   }
 }
