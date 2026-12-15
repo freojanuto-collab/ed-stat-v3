@@ -60,9 +60,73 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     });
   }
 
+  String _cleanNumber(double value) {
+    return value % 1 == 0 ? value.toInt().toString() : value.toString();
+  }
+
+  _ComputedMedResult _computeMedicationDose(
+      CustomMedication med, String displayName) {
+    final isFlatDose = med.doseUnit == 'mg/dose' || med.doseUnit == 'g/dose';
+
+    if (isFlatDose) {
+      final singleDoseMg =
+          med.doseUnit == 'g/dose' ? med.doseValue * 1000.0 : med.doseValue;
+      final totalDailyMg = singleDoseMg * med.dividesPerDay;
+      final exceedsAdultMax =
+          med.maxDailyMg > 0 && totalDailyMg > med.maxDailyMg;
+      final volumeMlPerDose =
+          med.stockMg > 0 ? (singleDoseMg / med.stockMg) * med.stockMl : 0.0;
+
+      final cleanVal = _cleanNumber(med.doseValue);
+      final unitShort = med.doseUnit == 'g/dose' ? 'g' : 'mg';
+      final routeText = med.route.trim();
+      final orderLine =
+          '$displayName $cleanVal$unitShort $routeText ${med.frequency}'
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
+
+      return _ComputedMedResult(
+        singleDoseMg: singleDoseMg,
+        volumeMlPerDose: volumeMlPerDose,
+        exceedsAdultMax: exceedsAdultMax,
+        formattedOrderLine: orderLine,
+      );
+    }
+
+    final routeLower = med.route.toLowerCase();
+    final shortRoute = routeLower.contains('iv') ||
+            routeLower.contains('vial') ||
+            routeLower.contains('push') ||
+            routeLower.contains('infusion')
+        ? 'IV'
+        : med.route.trim();
+
+    final calc = DoseCalculatorService.calculateWeightDose(
+      drugName: displayName,
+      weightKg: _weightKg,
+      doseValue: med.doseValue,
+      isPerDay: med.doseUnit == 'mg/kg/day',
+      dividesPerDay: med.dividesPerDay,
+      frequencyLabel: med.frequency,
+      stockMg: med.stockMg,
+      stockMl: med.stockMl,
+      maxDailyMg: med.maxDailyMg,
+      routeLabel: shortRoute,
+    );
+
+    return _ComputedMedResult(
+      singleDoseMg: calc.singleDoseMg,
+      volumeMlPerDose: calc.volumeMlPerDose,
+      exceedsAdultMax: calc.exceedsAdultMax,
+      formattedOrderLine: calc.formattedOrderLine,
+    );
+  }
+
   Future<void> _showMedicationEditorDialog({CustomMedication? existing}) async {
     final genericCtrl = TextEditingController(text: existing?.genericName ?? '');
     final brandCtrl = TextEditingController(text: existing?.brandName ?? '');
+    final routeCtrl =
+        TextEditingController(text: existing?.route ?? 'IV Infusion');
     final doseCtrl = TextEditingController(
         text: existing != null ? existing.doseValue.toString() : '10');
     final freqCtrl =
@@ -79,16 +143,27 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
         text: existing?.contraindications.join(', ') ?? '');
     final refNotesCtrl = TextEditingController(text: existing?.notes ?? '');
 
-    final allowedRoutes = [
+    final routePresets = [
+      'IV Push',
+      'IV Infusion',
       'Syrup/Suspension',
       'Vial',
-      'IV Push/Infusion',
       'Tablet/Capsule',
+      'IM',
+      'SubQ',
+      'Nebulization',
     ];
-    String route = allowedRoutes.contains(existing?.route)
-        ? existing!.route
-        : 'Syrup/Suspension';
-    String doseUnit = existing?.doseUnit ?? 'mg/kg/day';
+
+    const doseUnits = [
+      'mg/dose',
+      'g/dose',
+      'mg/kg/day',
+      'mg/kg/dose',
+    ];
+
+    String doseUnit = doseUnits.contains(existing?.doseUnit)
+        ? existing!.doseUnit
+        : 'mg/kg/day';
     String ageGroup = existing?.ageGroup ?? 'Pediatric';
     bool isEmergency = existing?.isEmergency ?? false;
 
@@ -96,8 +171,12 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
-          final isSyrup = route == 'Syrup/Suspension';
-          final isTabletCap = route == 'Tablet/Capsule';
+          final routeLower = routeCtrl.text.trim().toLowerCase();
+          final isSyrup = routeLower.contains('syrup') ||
+              routeLower.contains('suspension');
+          final isTabletCap = routeLower.contains('tablet') ||
+              routeLower.contains('capsule') ||
+              routeLower == 'po';
           final needsPerMl = isSyrup;
 
           return AlertDialog(
@@ -107,6 +186,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   TextField(
                       controller: genericCtrl,
@@ -140,18 +220,53 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                     decoration: const InputDecoration(labelText: 'Population'),
                   ),
                   const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    value: route,
-                    items: allowedRoutes
-                        .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                        .toList(),
-                    onChanged: (v) => setDialogState(() {
-                      route = v ?? 'Syrup/Suspension';
-                      if (route != 'Syrup/Suspension') {
-                        stockMlCtrl.text = '1';
-                      }
-                    }),
-                    decoration: const InputDecoration(labelText: 'Form / Route'),
+                  TextField(
+                    controller: routeCtrl,
+                    onChanged: (val) {
+                      setDialogState(() {
+                        if (!val.toLowerCase().contains('syrup') &&
+                            !val.toLowerCase().contains('suspension')) {
+                          stockMlCtrl.text = '1';
+                        }
+                      });
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'Route / Mode of Administration',
+                      hintText:
+                          'e.g., IV Push, IV Infusion, PO, IM, Nebulization',
+                      suffixIcon: routeCtrl.text.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Clear route',
+                              icon: const Icon(Icons.clear, size: 18),
+                              onPressed: () {
+                                routeCtrl.clear();
+                                setDialogState(() {});
+                              },
+                            )
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: routePresets.map((preset) {
+                      final selected = routeCtrl.text.trim().toLowerCase() ==
+                          preset.toLowerCase();
+                      return ChoiceChip(
+                        label:
+                            Text(preset, style: const TextStyle(fontSize: 11)),
+                        selected: selected,
+                        onSelected: (_) {
+                          setDialogState(() {
+                            routeCtrl.text = preset;
+                            if (preset != 'Syrup/Suspension') {
+                              stockMlCtrl.text = '1';
+                            }
+                          });
+                        },
+                      );
+                    }).toList(),
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -159,7 +274,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                       Expanded(
                         child: TextField(
                           controller: doseCtrl,
-                          keyboardType: TextInputType.number,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
                           decoration: const InputDecoration(labelText: 'Dose'),
                         ),
                       ),
@@ -167,7 +283,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: doseUnit,
-                          items: ['mg/kg/day', 'mg/kg/dose']
+                          items: doseUnits
                               .map((e) =>
                                   DropdownMenuItem(value: e, child: Text(e)))
                               .toList(),
@@ -205,7 +321,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                         Expanded(
                           child: TextField(
                             controller: stockMgCtrl,
-                            keyboardType: TextInputType.number,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
                             decoration: const InputDecoration(
                                 labelText: 'Syrup mg (Required)'),
                           ),
@@ -214,7 +331,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                         Expanded(
                           child: TextField(
                             controller: stockMlCtrl,
-                            keyboardType: TextInputType.number,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
                             decoration: const InputDecoration(
                                 labelText: 'Per mL (Required)'),
                           ),
@@ -224,21 +342,24 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                   else if (!isTabletCap)
                     TextField(
                       controller: stockMgCtrl,
-                      keyboardType: TextInputType.number,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
                           labelText: 'Vial / Strength (mg)'),
                     )
                   else
                     TextField(
                       controller: stockMgCtrl,
-                      keyboardType: TextInputType.number,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
                           labelText: 'Tablet / Capsule Strength (mg)'),
                     ),
                   const SizedBox(height: 8),
                   TextField(
                     controller: maxMgCtrl,
-                    keyboardType: TextInputType.number,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(labelText: 'Max Daily mg'),
                   ),
                   const SizedBox(height: 8),
@@ -263,6 +384,9 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
               FilledButton(
                 onPressed: () async {
                   if (genericCtrl.text.trim().isEmpty) return;
+                  final finalRoute = routeCtrl.text.trim().isEmpty
+                      ? 'IV Push'
+                      : routeCtrl.text.trim();
                   if (needsPerMl &&
                       ((double.tryParse(stockMlCtrl.text.trim()) ?? 0) <= 0)) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -277,12 +401,13 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                   final effectiveMl = needsPerMl
                       ? (double.tryParse(stockMlCtrl.text.trim()) ?? 5.0)
                       : 1.0;
+                  final rLower = finalRoute.toLowerCase();
                   final med = CustomMedication(
                     id: existing?.id ?? const Uuid().v4(),
                     genericName: genericCtrl.text.trim(),
                     brandName: brandCtrl.text.trim(),
                     ageGroup: ageGroup,
-                    route: route,
+                    route: finalRoute,
                     doseValue: double.tryParse(doseCtrl.text) ?? 10.0,
                     doseUnit: doseUnit,
                     frequency: freqCtrl.text.trim(),
@@ -290,7 +415,9 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                     maxDailyMg: double.tryParse(maxMgCtrl.text) ?? 4000.0,
                     stockMg: double.tryParse(stockMgCtrl.text) ?? 250.0,
                     stockMl: effectiveMl,
-                    diluent: route.contains('IV') || route == 'Vial'
+                    diluent: rLower.contains('iv') ||
+                            rLower.contains('vial') ||
+                            rLower.contains('infusion')
                         ? 'PNSS/D5W'
                         : 'PO',
                     isEmergency: isEmergency,
@@ -387,7 +514,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                         ),
                         const Text(
                           'Guardrail: Verify dose, route & AKI/CKD eGFR adjustment before ordering.',
-                          style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic),
+                          style: TextStyle(
+                              fontSize: 11, fontStyle: FontStyle.italic),
                         ),
                       ],
                     ),
@@ -616,31 +744,32 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                   }).toList(),
                 ),
                 const SizedBox(height: 8),
-                ...filteredMeds.where((m) => m.route != 'Continuous Drip').map(
+                ...filteredMeds
+                    .where((m) => !m.route.toLowerCase().contains('drip'))
+                    .map(
                   (med) {
                     final displayName = _formatMedDisplayName(med);
-                    final calc = DoseCalculatorService.calculateWeightDose(
-                      drugName: displayName,
-                      weightKg: _weightKg,
-                      doseValue: med.doseValue,
-                      isPerDay: med.doseUnit == 'mg/kg/day',
-                      dividesPerDay: med.dividesPerDay,
-                      frequencyLabel: med.frequency,
-                      stockMg: med.stockMg,
-                      stockMl: med.stockMl,
-                      maxDailyMg: med.maxDailyMg,
-                      routeLabel: med.route.contains('IV') || med.route == 'Vial'
-                          ? 'IV'
-                          : 'PO',
-                    );
+                    final calc = _computeMedicationDose(med, displayName);
 
                     final accentColor = med.isEmergency
                         ? ClinicalColors.emergencyRed
                         : ClinicalColors.normalGreen;
 
-                    final stockSummary = med.route == 'Syrup/Suspension'
+                    final routeLower = med.route.toLowerCase();
+                    final isSyrup = routeLower.contains('syrup') ||
+                        routeLower.contains('suspension');
+                    final isTabletCap = routeLower.contains('tablet') ||
+                        routeLower.contains('capsule') ||
+                        routeLower == 'po';
+
+                    final stockSummary = isSyrup
                         ? '${med.stockMg} mg / ${med.stockMl} mL'
                         : '${med.stockMg} mg (${med.route})';
+
+                    final doseBadgeText =
+                        (med.doseUnit == 'mg/dose' || med.doseUnit == 'g/dose')
+                            ? '${_cleanNumber(med.doseValue)}${med.doseUnit.replaceAll('/dose', '')} (${med.doseUnit})'
+                            : '${_cleanNumber(med.doseValue)} ${med.doseUnit}';
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
@@ -660,7 +789,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                                 ),
                                 IconButton(
                                   tooltip: 'Edit Medication',
-                                  icon: const Icon(Icons.edit_outlined, size: 18),
+                                  icon:
+                                      const Icon(Icons.edit_outlined, size: 18),
                                   onPressed: () =>
                                       _showMedicationEditorDialog(existing: med),
                                 ),
@@ -670,7 +800,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                                       size: 18,
                                       color: ClinicalColors.emergencyRed),
                                   onPressed: () async {
-                                    await LocalDbService.deleteMedication(med.id);
+                                    await LocalDbService.deleteMedication(
+                                        med.id);
                                     await _loadMeds();
                                   },
                                 ),
@@ -678,7 +809,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${med.doseValue} ${med.doseUnit} • ${med.ageGroup} • Stock: $stockSummary',
+                              '$doseBadgeText • ${med.ageGroup} • ${med.route} • Stock: $stockSummary',
                               style: const TextStyle(fontSize: 12),
                             ),
                             if (med.notes.trim().isNotEmpty)
@@ -715,9 +846,9 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          med.route == 'Tablet/Capsule'
-                                              ? 'Give ${calc.singleDoseMg.toStringAsFixed(1)} mg'
-                                              : 'Give ${calc.volumeMlPerDose.toStringAsFixed(1)} mL (${calc.singleDoseMg.toStringAsFixed(1)} mg)',
+                                          isTabletCap
+                                              ? 'Give ${_cleanNumber(calc.singleDoseMg)} mg'
+                                              : 'Give ${calc.volumeMlPerDose.toStringAsFixed(1)} mL (${_cleanNumber(calc.singleDoseMg)} mg)',
                                           style: TextStyle(
                                             fontSize: 16.5,
                                             fontWeight: FontWeight.w800,
@@ -725,7 +856,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                                           ),
                                         ),
                                         Text(
-                                          'Frequency: ${med.frequency}${calc.exceedsAdultMax ? " (Capped at Adult Max)" : ""}',
+                                          'Frequency: ${med.frequency}${calc.exceedsAdultMax ? " (Exceeds Max Daily Dose)" : ""}',
                                           style: const TextStyle(fontSize: 12),
                                         ),
                                       ],
@@ -758,4 +889,18 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       ),
     );
   }
+}
+
+class _ComputedMedResult {
+  final double singleDoseMg;
+  final double volumeMlPerDose;
+  final bool exceedsAdultMax;
+  final String formattedOrderLine;
+
+  const _ComputedMedResult({
+    required this.singleDoseMg,
+    required this.volumeMlPerDose,
+    required this.exceedsAdultMax,
+    required this.formattedOrderLine,
+  });
 }
