@@ -32,6 +32,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   final _nameCtrl = TextEditingController();
   final _ageSexCtrl = TextEditingController();
   final _roomCtrl = TextEditingController(text: 'ER / CCU');
+  final _dispositionCtrl = TextEditingController(text: 'Admit');
   final _weightCtrl = TextEditingController();
   final _egfrCtrl = TextEditingController();
   late TextEditingController _dateTimeCtrl;
@@ -56,6 +57,13 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   bool _isWeightBasedOrder = false;
   List<CustomMedication> _medBank = [];
   String? _currentSavedPatientId;
+
+  final List<String> _dispositionOptions = [
+    'Admit',
+    'Transfer',
+    'Discharge',
+    'HAMA',
+  ];
 
   final List<String> _individualRedSigns = [
     'Stridor',
@@ -124,6 +132,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     _nameCtrl.dispose();
     _ageSexCtrl.dispose();
     _roomCtrl.dispose();
+    _dispositionCtrl.dispose();
     _weightCtrl.dispose();
     _egfrCtrl.dispose();
     _dateTimeCtrl.dispose();
@@ -252,6 +261,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
   void _syncFromSavedPatientIfAny() {
     final s = widget.savedPatientOrder;
+    final o = widget.orderSet;
     if (s != null) {
       _currentSavedPatientId = s.id;
       _facilityCtrl.text = s.facilityTitle;
@@ -266,14 +276,35 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     } else {
       _currentSavedPatientId = null;
       _dateTimeCtrl.text = DateFormat('MM/dd/yyyy HH:mm').format(DateTime.now());
+      final orderRoom = (o?.admission['room'] ?? '').trim();
+      if (orderRoom.isNotEmpty) {
+        _roomCtrl.text = orderRoom;
+      }
     }
-    _informedDrCtrl.text = widget.orderSet?.attendingInformedName ?? '';
-    _informedTimeCtrl.text =
-        (widget.orderSet?.attendingInformedTime ?? '').isEmpty
-            ? DateFormat('HH:mm').format(DateTime.now())
-            : widget.orderSet!.attendingInformedTime;
-    _reassessmentCtrl.text = widget.orderSet?.reassessmentNote ?? '';
-    _coMgmtCtrl.text = widget.orderSet?.coManagement ?? '';
+
+    final orderDisp = (o?.admission['disposition'] ?? '').trim();
+    if (_dispositionOptions.contains(orderDisp)) {
+      _dispositionCtrl.text = orderDisp;
+    } else if (orderDisp.isNotEmpty && !orderDisp.contains('/')) {
+      _dispositionCtrl.text = orderDisp;
+    } else {
+      _dispositionCtrl.text = 'Admit';
+    }
+
+    _informedDrCtrl.text = o?.attendingInformedName ?? '';
+    _informedTimeCtrl.text = (o?.attendingInformedTime ?? '').isEmpty
+        ? DateFormat('HH:mm').format(DateTime.now())
+        : o!.attendingInformedTime;
+    _reassessmentCtrl.text = o?.reassessmentNote ?? '';
+    _coMgmtCtrl.text = o?.coManagement ?? '';
+  }
+
+  void _syncRoomAndDispositionToOrder() {
+    if (widget.orderSet == null) return;
+    final updated = widget.orderSet!.copyWith();
+    updated.admission['room'] = _roomCtrl.text.trim();
+    updated.admission['disposition'] = _dispositionCtrl.text.trim();
+    widget.onOrderUpdated(updated);
   }
 
   Future<void> _loadPhysicianProfile() async {
@@ -331,6 +362,11 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       );
       return;
     }
+
+    final syncedOrder = widget.orderSet!.copyWith();
+    syncedOrder.admission['room'] = _roomCtrl.text.trim();
+    syncedOrder.admission['disposition'] = _dispositionCtrl.text.trim();
+
     _currentSavedPatientId ??= const Uuid().v4();
     final record = SavedPatientOrder(
       id: _currentSavedPatientId!,
@@ -343,7 +379,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       doctorName: _doctorNameCtrl.text.trim(),
       licenseNo: _licenseCtrl.text.trim(),
       attendingEmPhysician: _attendingEmCtrl.text.trim(),
-      orderSet: widget.orderSet!,
+      orderSet: syncedOrder,
       savedAtIso: DateTime.now().toUtc().toIso8601String(),
     );
     await LocalDbService.savePatientOrder(record);
@@ -471,15 +507,16 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   void _syncOrderFields({bool? checked}) {
     if (widget.orderSet == null) return;
     final isChecked = checked ?? widget.orderSet!.attendingInformedChecked;
-    widget.onOrderUpdated(
-      widget.orderSet!.copyWith(
-        coManagement: _coMgmtCtrl.text.trim(),
-        attendingInformedChecked: isChecked,
-        attendingInformedName: _informedDrCtrl.text.trim(),
-        attendingInformedTime: _informedTimeCtrl.text.trim(),
-        reassessmentNote: _reassessmentCtrl.text.trim(),
-      ),
+    final updated = widget.orderSet!.copyWith(
+      coManagement: _coMgmtCtrl.text.trim(),
+      attendingInformedChecked: isChecked,
+      attendingInformedName: _informedDrCtrl.text.trim(),
+      attendingInformedTime: _informedTimeCtrl.text.trim(),
+      reassessmentNote: _reassessmentCtrl.text.trim(),
     );
+    updated.admission['room'] = _roomCtrl.text.trim();
+    updated.admission['disposition'] = _dispositionCtrl.text.trim();
+    widget.onOrderUpdated(updated);
   }
 
   void _openPdfPreview() async {
@@ -490,6 +527,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       attendingInformedTime: _informedTimeCtrl.text.trim(),
       reassessmentNote: _reassessmentCtrl.text.trim(),
     );
+    syncedOrder.admission['room'] = _roomCtrl.text.trim();
+    syncedOrder.admission['disposition'] = _dispositionCtrl.text.trim();
     widget.onOrderUpdated(syncedOrder);
 
     await _savePhysicianProfile();
@@ -765,33 +804,41 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                   ),
                   const SizedBox(width: 6),
                   Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: _roomCtrl,
+                      onChanged: (_) => _syncRoomAndDispositionToOrder(),
+                      decoration: const InputDecoration(
+                        labelText: 'Room / Unit',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
                     flex: 2,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        TextField(
-                          controller: _roomCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Room / Disposition',
-                            isDense: true,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 4,
-                          runSpacing: 2,
-                          children: ['ER', 'Ward', 'ICU', 'OR', 'DR'].map((loc) {
-                            return InkWell(
-                              onTap: () => setState(() => _roomCtrl.text = loc),
-                              child: Chip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(loc,
-                                    style: const TextStyle(fontSize: 10)),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ],
+                    child: DropdownButtonFormField<String>(
+                      value: _dispositionOptions
+                              .contains(_dispositionCtrl.text.trim())
+                          ? _dispositionCtrl.text.trim()
+                          : null,
+                      isDense: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Disposition',
+                        isDense: true,
+                      ),
+                      items: _dispositionOptions
+                          .map((d) => DropdownMenuItem(
+                                value: d,
+                                child: Text(d,
+                                    style: const TextStyle(fontSize: 13)),
+                              ))
+                          .toList(),
+                      onChanged: (val) {
+                        if (val == null) return;
+                        setState(() => _dispositionCtrl.text = val);
+                        _syncRoomAndDispositionToOrder();
+                      },
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -880,14 +927,29 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                 children: [
                   OutlinedButton.icon(
                     onPressed: () async {
+                      final synced = o.copyWith();
+                      synced.admission['room'] = _roomCtrl.text.trim();
+                      synced.admission['disposition'] =
+                          _dispositionCtrl.text.trim();
                       final edited = await Navigator.push<DoctorOrderSet>(
                         context,
                         MaterialPageRoute(
                           builder: (_) =>
-                              ManualOrderBuilderScreen(initialOrderSet: o),
+                              ManualOrderBuilderScreen(initialOrderSet: synced),
                         ),
                       );
-                      if (edited != null) widget.onOrderUpdated(edited);
+                      if (edited != null) {
+                        final newRoom = (edited.admission['room'] ?? '').trim();
+                        final newDisp =
+                            (edited.admission['disposition'] ?? '').trim();
+                        setState(() {
+                          if (newRoom.isNotEmpty) _roomCtrl.text = newRoom;
+                          if (newDisp.isNotEmpty) {
+                            _dispositionCtrl.text = newDisp;
+                          }
+                        });
+                        widget.onOrderUpdated(edited);
+                      }
                     },
                     icon: const Icon(Icons.checklist, size: 17),
                     label: const Text('Edit ABCDE & Full Orders'),
