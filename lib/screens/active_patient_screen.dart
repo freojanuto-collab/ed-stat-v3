@@ -278,7 +278,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
   /// Builds the exact order line from a Medication Bank entry,
   /// automatically calculating weight-based doses if patient weight is entered.
-  String _buildFormattedMedOrderLine(CustomMedication med, {double? overrideWeight}) {
+  String _buildFormattedMedOrderLine(CustomMedication med,
+      {double? overrideWeight}) {
     final name = _formatMedDisplayTitle(med);
     final cleanVal = _cleanNumber(med.doseValue);
     final unitLower = med.doseUnit.trim().toLowerCase();
@@ -297,14 +298,16 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       final volStr = med.stockMg > 0
           ? ' (${((totalMg / med.stockMg) * med.stockMl).toStringAsFixed(1)} mL)'
           : '';
-      doseSegment = '${_cleanNumber(double.parse(totalMg.toStringAsFixed(1)))} mg$volStr ($cleanVal mg/kg)';
+      doseSegment =
+          '${_cleanNumber(double.parse(totalMg.toStringAsFixed(1)))} mg$volStr ($cleanVal mg/kg)';
     } else if (wt != null && wt > 0 && unitLower == 'mg/kg/day') {
       final div = med.dividesPerDay > 0 ? med.dividesPerDay : 1;
       final perDoseMg = (med.doseValue * wt) / div;
       final volStr = med.stockMg > 0
           ? ' (${((perDoseMg / med.stockMg) * med.stockMl).toStringAsFixed(1)} mL)'
           : '';
-      doseSegment = '${_cleanNumber(double.parse(perDoseMg.toStringAsFixed(1)))} mg$volStr ($cleanVal mg/kg/day)';
+      doseSegment =
+          '${_cleanNumber(double.parse(perDoseMg.toStringAsFixed(1)))} mg$volStr ($cleanVal mg/kg/day)';
     } else {
       doseSegment = '$cleanVal ${med.doseUnit}';
     }
@@ -602,9 +605,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     widget.onOrderUpdated(updated);
   }
 
-  /// Opens the Intubation Protocol configurator where all RSI & post-intubation
-  /// medications are selected strictly from the Medication Bank, and Vt is
-  /// calculated from Ideal Body Weight (Height + Sex) x mL/kg.
+  /// Opens the Intubation Protocol configurator where RSI medications are
+  /// displayed as one-tap Wrap chips (like the Medication Bank chips) and
+  /// auto-compute exact total dose and mL volume from Wt (kg) x mkdose.
   Future<void> _openIntubationProtocolDialog() async {
     if (widget.orderSet == null) return;
     await _loadMedBank();
@@ -612,8 +615,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
     final modalHeightCtrl =
         TextEditingController(text: _heightCtrl.text.trim());
-    final modalWeightCtrl =
-        TextEditingController(text: _weightCtrl.text.trim());
+    final modalWeightCtrl = TextEditingController(
+        text: _weightCtrl.text.trim().isEmpty ? '60' : _weightCtrl.text.trim());
     bool modalIsFemale = _isFemaleFromAgeSex;
     double modalMlPerKg = _ventMlPerKg;
 
@@ -642,27 +645,280 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     final ettDepthCtrl = TextEditingController(text: '21');
     String tubeChoice = 'NGT';
 
-    final List<CustomMedication> selectedRsiMeds = [];
+    // Compact RSI Preset Chips with mkdose & stock concentration for auto-compute
+    final List<_RsiDrugOption> rsiOptions = [
+      // Pre-Treatment
+      const _RsiDrugOption(
+        id: 'pretreat_fentanyl',
+        phase: 'Pre-Treatment',
+        chipLabel: '+ Fentanyl (3 mcg/kg)',
+        drugName: 'Fentanyl',
+        mkDose: 3.0,
+        doseUnit: 'mcg/kg',
+        concPerMl: 50.0,
+        concUnit: 'mcg/mL',
+        route: 'SIVP',
+      ),
+      const _RsiDrugOption(
+        id: 'pretreat_lidocaine',
+        phase: 'Pre-Treatment',
+        chipLabel: '+ Lidocaine (1.5 mg/kg)',
+        drugName: 'Lidocaine',
+        mkDose: 1.5,
+        doseUnit: 'mg/kg',
+        concPerMl: 20.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+      ),
+      // Induction
+      const _RsiDrugOption(
+        id: 'ind_ketamine_std',
+        phase: 'Induction',
+        chipLabel: '+ Ketamine (1.5 mg/kg)',
+        drugName: 'Ketamine',
+        mkDose: 1.5,
+        doseUnit: 'mg/kg',
+        concPerMl: 50.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+      ),
+      const _RsiDrugOption(
+        id: 'ind_ketamine_low',
+        phase: 'Induction',
+        chipLabel: '+ Ketamine Low-Dose (0.75 mg/kg)',
+        drugName: 'Ketamine',
+        mkDose: 0.75,
+        doseUnit: 'mg/kg',
+        concPerMl: 50.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+        clinicalNote: 'ICP / high BP dose',
+      ),
+      const _RsiDrugOption(
+        id: 'ind_propofol_std',
+        phase: 'Induction',
+        chipLabel: '+ Propofol (1 mg/kg)',
+        drugName: 'Propofol',
+        mkDose: 1.0,
+        doseUnit: 'mg/kg',
+        concPerMl: 10.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+      ),
+      const _RsiDrugOption(
+        id: 'ind_propofol_low',
+        phase: 'Induction',
+        chipLabel: '+ Propofol Reduced (0.2 mg/kg)',
+        drugName: 'Propofol',
+        mkDose: 0.2,
+        doseUnit: 'mg/kg',
+        concPerMl: 10.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+        clinicalNote: 'Hemodynamically unstable dose',
+      ),
+      const _RsiDrugOption(
+        id: 'ind_etomidate',
+        phase: 'Induction',
+        chipLabel: '+ Etomidate (0.3 mg/kg)',
+        drugName: 'Etomidate',
+        mkDose: 0.3,
+        doseUnit: 'mg/kg',
+        concPerMl: 2.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+      ),
+      const _RsiDrugOption(
+        id: 'ind_midazolam',
+        phase: 'Induction',
+        chipLabel: '+ Midazolam (0.05 mg/kg)',
+        drugName: 'Midazolam',
+        mkDose: 0.05,
+        doseUnit: 'mg/kg',
+        concPerMl: 5.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+      ),
+      const _RsiDrugOption(
+        id: 'ind_diazepam',
+        phase: 'Induction',
+        chipLabel: '+ Diazepam (0.2 mg/kg)',
+        drugName: 'Diazepam',
+        mkDose: 0.2,
+        doseUnit: 'mg/kg',
+        concPerMl: 5.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+        maxDoseCap: 20.0,
+      ),
+      // Paralytic
+      const _RsiDrugOption(
+        id: 'para_rocuronium_std',
+        phase: 'Paralytic',
+        chipLabel: '+ Rocuronium (1 mg/kg)',
+        drugName: 'Rocuronium',
+        mkDose: 1.0,
+        doseUnit: 'mg/kg',
+        concPerMl: 10.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+      ),
+      const _RsiDrugOption(
+        id: 'para_rocuronium_shock',
+        phase: 'Paralytic',
+        chipLabel: '+ Rocuronium Shock (1.6 mg/kg)',
+        drugName: 'Rocuronium',
+        mkDose: 1.6,
+        doseUnit: 'mg/kg',
+        concPerMl: 10.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+        clinicalNote: 'Hypotensive / rapid onset dose',
+      ),
+      const _RsiDrugOption(
+        id: 'para_succinylcholine_std',
+        phase: 'Paralytic',
+        chipLabel: '+ Succinylcholine (1.5 mg/kg)',
+        drugName: 'Succinylcholine',
+        mkDose: 1.5,
+        doseUnit: 'mg/kg',
+        concPerMl: 100.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+        clinicalNote: 'Avoid if suspected hyperkalemia / renal failure',
+      ),
+      const _RsiDrugOption(
+        id: 'para_succinylcholine_shock',
+        phase: 'Paralytic',
+        chipLabel: '+ Succinylcholine Shock (2 mg/kg)',
+        drugName: 'Succinylcholine',
+        mkDose: 2.0,
+        doseUnit: 'mg/kg',
+        concPerMl: 100.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+        clinicalNote: 'Hypotensive dose; avoid if hyperkalemia / renal failure',
+      ),
+      const _RsiDrugOption(
+        id: 'para_vecuronium',
+        phase: 'Paralytic',
+        chipLabel: '+ Vecuronium (0.1 mg/kg)',
+        drugName: 'Vecuronium',
+        mkDose: 0.1,
+        doseUnit: 'mg/kg',
+        concPerMl: 1.0,
+        concUnit: 'mg/mL',
+        route: 'IV',
+      ),
+    ];
+
+    final List<_SelectedRsiEntry> selectedRsiEntries = [];
     final List<CustomMedication> selectedPostIntubMeds = [];
+
+    String formatRsiEntryLine(_SelectedRsiEntry entry, double weightKg) {
+      double rawTotal = entry.option.mkDose * weightKg;
+      if (entry.option.maxDoseCap != null &&
+          rawTotal > entry.option.maxDoseCap!) {
+        rawTotal = entry.option.maxDoseCap!;
+      }
+      final doseUnitShort =
+          entry.option.doseUnit.startsWith('mcg') ? 'mcg' : 'mg';
+      final totalStr = _cleanNumber(double.parse(rawTotal.toStringAsFixed(1)));
+      final volMl = entry.option.concPerMl > 0
+          ? (rawTotal / entry.option.concPerMl).toStringAsFixed(1)
+          : '';
+      final volSegment = volMl.isNotEmpty
+          ? ' [$volMl mL of ${_cleanNumber(entry.option.concPerMl)} ${entry.option.concUnit}]'
+          : '';
+      final noteSegment = entry.option.clinicalNote != null
+          ? ' (${entry.option.clinicalNote})'
+          : '';
+
+      return 'RSI ${entry.option.phase}: ${entry.option.drugName} $totalStr $doseUnitShort (${_cleanNumber(entry.option.mkDose)} ${entry.option.doseUnit}) ${entry.option.route}$volSegment$noteSegment';
+    }
 
     final applied = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           final ibw = calcModalIbw();
-          final actualWt = double.tryParse(modalWeightCtrl.text.trim());
+          final actualWt =
+              double.tryParse(modalWeightCtrl.text.trim()) ?? 60.0;
 
           void refreshVt() {
             intubVtCtrl.text = calcModalVt().toString();
           }
 
+          Widget buildRsiChipRow(String phaseTitle, String phaseKey) {
+            final items =
+                rsiOptions.where((o) => o.phase == phaseKey).toList();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  phaseTitle,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w700, fontSize: 11.5),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: items.map((opt) {
+                    final isSelected = selectedRsiEntries
+                        .any((e) => e.option.id == opt.id);
+                    return OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: isSelected
+                            ? ClinicalColors.emergencyRed.withOpacity(0.12)
+                            : Colors.white,
+                        foregroundColor: isSelected
+                            ? ClinicalColors.emergencyRed
+                            : Colors.black87,
+                        side: BorderSide(
+                          color: isSelected
+                              ? ClinicalColors.emergencyRed
+                              : Colors.black87,
+                          width: isSelected ? 1.4 : 1.0,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: () {
+                        setDialogState(() {
+                          if (isSelected) {
+                            selectedRsiEntries
+                                .removeWhere((e) => e.option.id == opt.id);
+                          } else {
+                            selectedRsiEntries
+                                .add(_SelectedRsiEntry(option: opt));
+                          }
+                        });
+                      },
+                      child: Text(
+                        opt.chipLabel,
+                        style: const TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w600),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            );
+          }
+
           return AlertDialog(
             title: const Text(
-              'Plan: Patient for Intubation (IBW-Guided Vt & Medication Bank RSI)',
+              'Plan: Patient for Intubation (Auto-Computed RSI & IBW Vt)',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
             content: SizedBox(
-              width: 660,
+              width: 680,
               child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -680,7 +936,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'PATIENT ANTHROPOMETRICS (FOR IBW & RSI DOSING)',
+                            'PATIENT WEIGHT & HEIGHT (AUTO-COMPUTES RSI DOSE & IBW Vt)',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 11.5,
@@ -692,13 +948,13 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             children: [
                               Expanded(
                                 child: TextField(
-                                  controller: modalHeightCtrl,
+                                  controller: modalWeightCtrl,
                                   keyboardType: TextInputType.number,
                                   onChanged: (_) =>
                                       setDialogState(() => refreshVt()),
                                   decoration: const InputDecoration(
-                                    labelText: 'Height (cm) — Required for IBW',
-                                    hintText: 'e.g., 165',
+                                    labelText: 'Actual Weight (kg) — RSI Dose',
+                                    hintText: 'e.g., 60',
                                     isDense: true,
                                   ),
                                 ),
@@ -706,13 +962,13 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                               const SizedBox(width: 8),
                               Expanded(
                                 child: TextField(
-                                  controller: modalWeightCtrl,
+                                  controller: modalHeightCtrl,
                                   keyboardType: TextInputType.number,
                                   onChanged: (_) =>
                                       setDialogState(() => refreshVt()),
                                   decoration: const InputDecoration(
-                                    labelText: 'Actual Weight (kg)',
-                                    hintText: 'e.g., 65',
+                                    labelText: 'Height (cm) — IBW Vt',
+                                    hintText: 'e.g., 165',
                                     isDense: true,
                                   ),
                                 ),
@@ -742,8 +998,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                           const SizedBox(height: 6),
                           Text(
                             ibw != null
-                                ? 'Calculated Ideal Body Weight (IBW): ${ibw.toStringAsFixed(1)} kg  •  Target Vt (${_cleanNumber(modalMlPerKg)} mL/kg IBW) = ${calcModalVt()} mL'
-                                : 'Enter Height (cm) above to calculate Ideal Body Weight (IBW) and exact lung-protective Vt (6-8 mL/kg IBW).',
+                                ? 'Weight: ${_cleanNumber(actualWt)} kg (RSI)  •  IBW: ${ibw.toStringAsFixed(1)} kg  •  Target Vt (${_cleanNumber(modalMlPerKg)} mL/kg IBW) = ${calcModalVt()} mL'
+                                : 'Weight: ${_cleanNumber(actualWt)} kg (RSI)  •  Enter Height (cm) for Ideal Body Weight Vt (6-8 mL/kg IBW)',
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
@@ -772,72 +1028,62 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     ),
                     const Divider(height: 16),
                     Text(
-                      '2. RAPID SEQUENCE INTUBATION (RSI) MEDICATIONS (FROM MEDICATION BANK • ${_medBank.length} AVAILABLE)',
+                      '2. RAPID SEQUENCE INTUBATION (RSI) MEDICATIONS (TAP OPTIONS • AUTO-COMPUTED FOR ${_cleanNumber(actualWt)} KG)',
                       style: const TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 12,
                           color: ClinicalColors.emergencyRed),
                     ),
                     const SizedBox(height: 6),
-                    if (_medBank.isEmpty)
-                      const Text(
-                        'No medications found in your Medication Bank yet. Add RSI drugs in Med Bank & Drip first.',
-                        style: TextStyle(
-                            fontSize: 12, color: ClinicalColors.emergencyRed),
-                      )
-                    else
-                      Autocomplete<CustomMedication>(
-                        displayStringForOption: _formatMedDisplayTitle,
-                        optionsBuilder: (TextEditingValue val) {
-                          final q = val.text.trim().toLowerCase();
-                          if (q.isEmpty) {
-                            return _medBank.where((m) => m.isEmergency);
-                          }
-                          return _medBank.where((m) =>
-                              m.genericName.toLowerCase().contains(q) ||
-                              m.brandName.toLowerCase().contains(q) ||
-                              m.route.toLowerCase().contains(q));
-                        },
-                        onSelected: (med) {
-                          setDialogState(() {
-                            if (!selectedRsiMeds.any((x) => x.id == med.id)) {
-                              selectedRsiMeds.add(med);
-                            }
-                          });
-                        },
-                        fieldViewBuilder:
-                            (context, ctrl, focus, onFieldSubmitted) {
-                          return TextField(
-                            controller: ctrl,
-                            focusNode: focus,
-                            decoration: const InputDecoration(
-                              hintText:
-                                  'Search Medication Bank for RSI Pre-treatment, Induction & Paralytic...',
-                              prefixIcon: Icon(Icons.search, size: 18),
-                              isDense: true,
+                    buildRsiChipRow('Pre-Treatment Agents:', 'Pre-Treatment'),
+                    const SizedBox(height: 8),
+                    buildRsiChipRow('Induction Agents:', 'Induction'),
+                    const SizedBox(height: 8),
+                    buildRsiChipRow('Paralytic Agents:', 'Paralytic'),
+                    if (selectedRsiEntries.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: ClinicalColors.emergencyRed.withOpacity(0.06),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color:
+                                  ClinicalColors.emergencyRed.withOpacity(0.3)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Computed RSI Orders (Weight x mkdose):',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11.5,
+                                  color: ClinicalColors.emergencyRed),
                             ),
-                          );
-                        },
+                            const SizedBox(height: 4),
+                            ...selectedRsiEntries.map((entry) {
+                              final line = formatRsiEntryLine(entry, actualWt);
+                              return Row(
+                                children: [
+                                  Expanded(
+                                    child: Text('• $line',
+                                        style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600)),
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.close, size: 15),
+                                    onPressed: () => setDialogState(() =>
+                                        selectedRsiEntries.remove(entry)),
+                                  ),
+                                ],
+                              );
+                            }),
+                          ],
+                        ),
                       ),
-                    if (selectedRsiMeds.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      ...selectedRsiMeds.map((med) {
-                        final line = _buildFormattedMedOrderLine(med,
-                            overrideWeight: actualWt);
-                        return ListTile(
-                          dense: true,
-                          visualDensity: VisualDensity.compact,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text('• $line',
-                              style: const TextStyle(
-                                  fontSize: 12, fontWeight: FontWeight.w600)),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.close, size: 16),
-                            onPressed: () => setDialogState(
-                                () => selectedRsiMeds.remove(med)),
-                          ),
-                        );
-                      }),
                     ],
                     const Divider(height: 16),
                     const Text(
@@ -993,7 +1239,13 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                           color: ClinicalColors.normalGreen),
                     ),
                     const SizedBox(height: 6),
-                    if (_medBank.isNotEmpty)
+                    if (_medBank.isEmpty)
+                      const Text(
+                        'No medications found in your Medication Bank yet. Add post-intubation drugs in Med Bank & Drip first.',
+                        style: TextStyle(
+                            fontSize: 12, color: ClinicalColors.emergencyRed),
+                      )
+                    else
                       Autocomplete<CustomMedication>(
                         displayStringForOption: _formatMedDisplayTitle,
                         optionsBuilder: (TextEditingValue val) {
@@ -1087,12 +1339,12 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       updated.admission['height_cm'] = _heightCtrl.text.trim();
     }
 
-    final actualWt = _weightKg;
+    final actualWt = _weightKg ?? 60.0;
     final ibw = calcModalIbw();
 
-    // 1. Add Medication Bank RSI orders to STAT Medications
-    for (final med in selectedRsiMeds) {
-      final line = _buildFormattedMedOrderLine(med, overrideWeight: actualWt);
+    // 1. Add auto-computed RSI orders to STAT Medications
+    for (final entry in selectedRsiEntries) {
+      final line = formatRsiEntryLine(entry, actualWt);
       if (!updated.statMedications.contains(line)) {
         updated.statMedications.add(line);
       }
@@ -2183,7 +2435,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                           }
                         },
                         title: const Text(
-                          'Plan: Patient for Intubation (IBW-Guided Vt & Medication Bank RSI)',
+                          'Plan: Patient for Intubation (Auto-Computed RSI Chips & IBW Vt)',
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 12.5,
@@ -2191,7 +2443,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                           ),
                         ),
                         subtitle: const Text(
-                          'Uses Height (cm) for Ideal Body Weight Vt (6-8 mL/kg) and selects all RSI & sedation meds from Medication Bank',
+                          'One-tap RSI medication options auto-calculated from Wt (kg) x mkdose, plus IBW-guided Vt (6-8 mL/kg)',
                           style: TextStyle(fontSize: 11),
                         ),
                       ),
@@ -2505,6 +2757,40 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       ],
     );
   }
+}
+
+class _RsiDrugOption {
+  final String id;
+  final String phase;
+  final String chipLabel;
+  final String drugName;
+  final double mkDose;
+  final String doseUnit;
+  final double concPerMl;
+  final String concUnit;
+  final String route;
+  final double? maxDoseCap;
+  final String? clinicalNote;
+
+  const _RsiDrugOption({
+    required this.id,
+    required this.phase,
+    required this.chipLabel,
+    required this.drugName,
+    required this.mkDose,
+    required this.doseUnit,
+    required this.concPerMl,
+    required this.concUnit,
+    required this.route,
+    this.maxDoseCap,
+    this.clinicalNote,
+  });
+}
+
+class _SelectedRsiEntry {
+  final _RsiDrugOption option;
+
+  const _SelectedRsiEntry({required this.option});
 }
 
 class _MinimalSectionCard extends StatelessWidget {
