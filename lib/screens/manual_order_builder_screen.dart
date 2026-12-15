@@ -44,6 +44,8 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
 
   final _manualLabCtrl = TextEditingController();
   final _quickFreeTypeCtrl = TextEditingController();
+  final _medSearchCtrl = TextEditingController();
+  final _medSearchFocus = FocusNode();
   String _quickTargetSection = 'STAT Medications';
 
   List<CustomMedication> _medBank = [];
@@ -218,9 +220,68 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
         Set<String>.from(o?.labsSelected ?? ['CBC, PLATELET COUNT', '12 ECG']);
   }
 
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _airwayCtrl.dispose();
+    _breathingCtrl.dispose();
+    _circCtrl.dispose();
+    _disabilityCtrl.dispose();
+    _exposureCtrl.dispose();
+    _sympCtrl.dispose();
+    _allergyCtrl.dispose();
+    _medsHistCtrl.dispose();
+    _pmhCtrl.dispose();
+    _lastMealCtrl.dispose();
+    _eventsCtrl.dispose();
+    _impressionCtrl.dispose();
+    _serviceCtrl.dispose();
+    _dispositionCtrl.dispose();
+    _dietCtrl.dispose();
+    _activityCtrl.dispose();
+    _o2Ctrl.dispose();
+    _vitalsCtrl.dispose();
+    _ivCtrl.dispose();
+    _statMedsCtrl.dispose();
+    _maintMedsCtrl.dispose();
+    _specialCtrl.dispose();
+    _wofCtrl.dispose();
+    _referCtrl.dispose();
+    _manualLabCtrl.dispose();
+    _quickFreeTypeCtrl.dispose();
+    _medSearchCtrl.dispose();
+    _medSearchFocus.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadMedBank() async {
     final list = await LocalDbService.getMedications();
-    if (mounted) setState(() => _medBank = list);
+    if (!mounted) return;
+
+    // Deduplicate medications by normalized genericName + dose + route
+    final seen = <String>{};
+    final deduplicated = <CustomMedication>[];
+    for (final med in list) {
+      final key =
+          '${med.genericName.trim().toLowerCase()}\vert{}${med.doseValue}|${med.doseUnit.trim().toLowerCase()}\vert{}${med.route.trim().toLowerCase()}';
+      if (seen.add(key)) {
+        deduplicated.add(med);
+      }
+    }
+
+    setState(() => _medBank = deduplicated);
+  }
+
+  void _selectMedicationFromBank(CustomMedication med) {
+    final line =
+        '${med.genericName}:${med.doseValue} ${med.doseUnit}${med.frequency}';
+    if (med.isEmergency || med.route == 'Continuous Drip') {
+      _appendLineToController(_statMedsCtrl, line);
+    } else {
+      _appendLineToController(_maintMedsCtrl, line);
+    }
+    _medSearchCtrl.clear();
+    _medSearchFocus.unfocus();
   }
 
   void _addCustomLab() {
@@ -272,521 +333,4 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
       primarySurvey: {
         'airway': _airwayCtrl.text,
         'breathing': _breathingCtrl.text,
-        'circulation': _circCtrl.text,
-        'disability': _disabilityCtrl.text,
-        'exposure': _exposureCtrl.text,
-      },
-      secondarySurvey: {
-        'symptoms': _sympCtrl.text,
-        'allergies': _allergyCtrl.text,
-        'medications': _medsHistCtrl.text,
-        'past_history': _pmhCtrl.text,
-        'last_meal': _lastMealCtrl.text,
-        'events': _eventsCtrl.text,
-      },
-      workingImpression: _impressionCtrl.text,
-      admission: {
-        'consent':
-            'Patient seen and examined, please secure consent for admission and care.',
-        'service': _serviceCtrl.text,
-        'disposition': _dispositionCtrl.text,
-        'diet': _dietCtrl.text,
-        'activity': _activityCtrl.text,
-      },
-      nursing: {
-        'o2_support': _o2Ctrl.text,
-        'vitals': _vitalsCtrl.text,
-        'neuro_vs': 'Q1 hr',
-        'io_monitoring': 'Qshift',
-      },
-      ivFluids: _ivCtrl.text
-          .split('\n')
-          .where((e) => e.trim().isNotEmpty)
-          .toList(),
-      labsSelected: _selectedLabs.toList(),
-      statMedications: _statMedsCtrl.text
-          .split('\n')
-          .where((e) => e.trim().isNotEmpty)
-          .toList(),
-      maintenanceMedications: _maintMedsCtrl.text
-          .split('\n')
-          .where((e) => e.trim().isNotEmpty)
-          .toList(),
-      specialOrders: _specialCtrl.text
-          .split('\n')
-          .where((e) => e.trim().isNotEmpty)
-          .toList(),
-      wof: _wofCtrl.text,
-      referrals: _referCtrl.text,
-    );
-    Navigator.pop(context, result);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text("Manual Doctor's Order Builder"),
-        actions: [
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: ClinicalColors.normalGreen,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: _save,
-            icon: const Icon(Icons.check, size: 18),
-            label: const Text('Save Order'),
-          ),
-          const SizedBox(width: 10),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(14),
-        children: [
-          TextField(
-            controller: _titleCtrl,
-            decoration: const InputDecoration(labelText: 'Order Title / Diagnosis'),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              const Text('Acuity: ',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('Emergency'),
-                selected: _isEmergency,
-                onSelected: (_) => setState(() => _isEmergency = true),
-              ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('Routine / Ward'),
-                selected: !_isEmergency,
-                onSelected: (_) => setState(() => _isEmergency = false),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _SectionCard(
-            title: '1. PRIMARY SURVEY (ABCDE)',
-            accent: ClinicalColors.normalGreen,
-            children: [
-              _CheckboxGroupWithTextField(
-                label: 'A — Airway',
-                options: _airwayOptions,
-                controller: _airwayCtrl,
-              ),
-              const Divider(height: 18),
-              _CheckboxGroupWithTextField(
-                label: 'B — Breathing',
-                options: _breathingOptions,
-                controller: _breathingCtrl,
-              ),
-              const Divider(height: 18),
-              _CheckboxGroupWithTextField(
-                label: 'C — Circulation',
-                options: _circOptions,
-                controller: _circCtrl,
-              ),
-              const Divider(height: 18),
-              _CheckboxGroupWithTextField(
-                label: 'D — Disability (GCS, Pupils, CBG)',
-                options: _disabilityOptions,
-                controller: _disabilityCtrl,
-              ),
-              const Divider(height: 18),
-              TextField(
-                controller: _exposureCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'E — Exposure & Focused Physical Exam',
-                  isDense: true,
-                ),
-              ),
-            ],
-          ),
-          _SectionCard(
-            title: '2. SECONDARY SURVEY (SAMPLE) & IMPRESSION',
-            accent: ClinicalColors.normalGreen,
-            children: [
-              TextField(
-                controller: _impressionCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Working Impression / Diagnosis',
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: _sympCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'S — Symptoms')),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                      child: TextField(
-                          controller: _allergyCtrl,
-                          decoration:
-                              const InputDecoration(labelText: 'A — Allergies'))),
-                  const SizedBox(width: 8),
-                  Expanded(
-                      child: TextField(
-                          controller: _lastMealCtrl,
-                          decoration: const InputDecoration(
-                              labelText: 'L — Last Meal'))),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: _medsHistCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'M — Home Medications')),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: _pmhCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'P — Past Medical History')),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: _eventsCtrl,
-                  decoration: const InputDecoration(labelText: 'E — Events')),
-            ],
-          ),
-          _SectionCard(
-            title: '3. O2 SUPPORT, MONITORING, DIET & ACTIVITY',
-            accent: ClinicalColors.normalGreen,
-            children: [
-              _CheckboxGroupWithTextField(
-                label: 'O2 Support',
-                options: _o2Options,
-                controller: _o2Ctrl,
-              ),
-              const Divider(height: 18),
-              _CheckboxGroupWithTextField(
-                label: 'Vitals & I&O Monitoring',
-                options: _monitoringOptions,
-                controller: _vitalsCtrl,
-              ),
-              const Divider(height: 18),
-              _CheckboxGroupWithTextField(
-                label: 'Diet',
-                options: _dietOptions,
-                controller: _dietCtrl,
-              ),
-              const Divider(height: 18),
-              _CheckboxGroupWithTextField(
-                label: 'Activity',
-                options: _activityOptions,
-                controller: _activityCtrl,
-              ),
-              const Divider(height: 18),
-              TextField(
-                  controller: _serviceCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Admitting Service')),
-              const SizedBox(height: 8),
-              _CheckboxGroupWithTextField(
-                label: 'Room / Disposition',
-                options: const [
-                  'ER',
-                  'Ward',
-                  'ICU',
-                  'OR',
-                  'DR',
-                  'Observation',
-                  'Transfer',
-                ],
-                controller: _dispositionCtrl,
-              ),
-            ],
-          ),
-          _SectionCard(
-            title: '4. LABORATORY & IMAGING',
-            accent: ClinicalColors.normalGreen,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _manualLabCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Add Custom Lab / Imaging',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: ClinicalColors.normalGreen,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: _addCustomLab,
-                    child: const Text('+ Add'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: {..._availableLabs, ..._selectedLabs}.map((lab) {
-                  final active = _selectedLabs.contains(lab);
-                  return FilterChip(
-                    label: Text(lab, style: const TextStyle(fontSize: 11.5)),
-                    selected: active,
-                    onSelected: (val) {
-                      setState(() {
-                        if (val) {
-                          _selectedLabs.add(lab);
-                        } else {
-                          _selectedLabs.remove(lab);
-                        }
-                      });
-                    },
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-          _SectionCard(
-            title: '5. MEDICATIONS & IV FLUIDS',
-            accent: ClinicalColors.emergencyRed,
-            children: [
-              if (_medBank.isNotEmpty)
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: _medBank.map((med) {
-                    return ActionChip(
-                      label: Text('+ ${med.genericName}',
-                          style: const TextStyle(fontSize: 11.5)),
-                      onPressed: () {
-                        final line =
-                            '${med.genericName}: ${med.doseValue} ${med.doseUnit} ${med.frequency}';
-                        if (med.isEmergency || med.route == 'Continuous Drip') {
-                          _appendLineToController(_statMedsCtrl, line);
-                        } else {
-                          _appendLineToController(_maintMedsCtrl, line);
-                        }
-                      },
-                    );
-                  }).toList(),
-                ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _quickFreeTypeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Free-Type Order Line...',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 2,
-                    child: DropdownButtonFormField<String>(
-                      value: _quickTargetSection,
-                      isDense: true,
-                      items: [
-                        'STAT Medications',
-                        'Maintenance Medications',
-                        'IV Fluids',
-                        'Special Orders',
-                      ]
-                          .map((s) => DropdownMenuItem(
-                              value: s,
-                              child: Text(s,
-                                  style: const TextStyle(fontSize: 11))))
-                          .toList(),
-                      onChanged: (v) => setState(() =>
-                          _quickTargetSection = v ?? 'STAT Medications'),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  FilledButton(
-                    onPressed: _insertFreeTypedOrder,
-                    child: const Text('+ Add'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _statMedsCtrl,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'STAT Medications'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _ivCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(labelText: 'IV Fluids'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _maintMedsCtrl,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                    labelText: 'Maintenance / PRN Medications'),
-              ),
-            ],
-          ),
-          _SectionCard(
-            title: '6. SPECIAL ORDERS',
-            accent: ClinicalColors.inkPrimary,
-            children: [
-              TextField(
-                controller: _specialCtrl,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Special Orders',
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _wofCtrl,
-                maxLines: 2,
-                decoration:
-                    const InputDecoration(labelText: 'Watch Out For (WOF)'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _referCtrl,
-                decoration: const InputDecoration(labelText: 'Referrals'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CheckboxGroupWithTextField extends StatefulWidget {
-  final String label;
-  final List<String> options;
-  final TextEditingController controller;
-
-  const _CheckboxGroupWithTextField({
-    required this.label,
-    required this.options,
-    required this.controller,
-  });
-
-  @override
-  State<_CheckboxGroupWithTextField> createState() =>
-      _CheckboxGroupWithTextFieldState();
-}
-
-class _CheckboxGroupWithTextFieldState
-    extends State<_CheckboxGroupWithTextField> {
-  void _toggleOption(String option, bool checked) {
-    final parts = widget.controller.text
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
-
-    if (checked) {
-      if (!parts.any((p) => p.toLowerCase() == option.toLowerCase())) {
-        parts.add(option);
-      }
-    } else {
-      parts.removeWhere((p) => p.toLowerCase() == option.toLowerCase());
-    }
-
-    setState(() {
-      widget.controller.text = parts.join(', ');
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final currentTextLower = widget.controller.text.toLowerCase();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(widget.label,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          children: widget.options.map((opt) {
-            final isChecked = currentTextLower.contains(opt.toLowerCase());
-            return FilterChip(
-              label: Text(opt, style: const TextStyle(fontSize: 11.5)),
-              selected: isChecked,
-              checkmarkColor: ClinicalColors.normalGreen,
-              selectedColor: ClinicalColors.normalGreen.withOpacity(0.14),
-              onSelected: (val) => _toggleOption(opt, val),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 6),
-        TextField(
-          controller: widget.controller,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            hintText: 'Selected items appear here — edit or add specifics...',
-            isDense: true,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SectionCard extends StatelessWidget {
-  final String title;
-  final Color accent;
-  final List<Widget> children;
-
-  const _SectionCard({
-    required this.title,
-    required this.accent,
-    required this.children,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 4,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(title,
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                          color: accent)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            ...children,
-          ],
-        ),
-      ),
-    );
-  }
-}
+        'circulation
