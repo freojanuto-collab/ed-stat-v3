@@ -340,6 +340,31 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     setState(() => _medBank = deduplicated);
   }
 
+  bool _isRsiLine(String line) {
+    final upper = line.trim().toUpperCase();
+    return upper.startsWith('RSI:') ||
+        upper.startsWith('RSI PRE-TREATMENT:') ||
+        upper.startsWith('RSI INDUCTION:') ||
+        upper.startsWith('RSI PARALYTIC:');
+  }
+
+  bool _isPostIntubationLine(String line) {
+    final upper = line.trim().toUpperCase();
+    return upper.startsWith('POST-INTUB:') ||
+        upper.startsWith('POST-INTUBATION') ||
+        upper.startsWith('PRE-INTUBATION:') ||
+        upper.startsWith('ETT PLACEMENT:') ||
+        upper.startsWith('VENT & AIRWAY CARE:') ||
+        upper.startsWith('STRESS ULCER PROPHYLAXIS:');
+  }
+
+  String _stripOrderTag(String line) {
+    return line
+        .replaceFirst(RegExp(r'^RSI:\s*', caseSensitive: false), '')
+        .replaceFirst(RegExp(r'^POST-INTUB:\s*', caseSensitive: false), '')
+        .trim();
+  }
+
   void _syncFromSavedPatientIfAny() {
     final s = widget.savedPatientOrder;
     final o = widget.orderSet;
@@ -381,8 +406,12 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       _dispositionCtrl.text = 'Admit';
     }
 
-    _forIntubation = (o?.specialOrders ?? [])
-        .any((line) => line.toUpperCase().contains('PRE-INTUBATION'));
+    final hasRsi = (o?.statMedications ?? []).any(_isRsiLine);
+    final hasPostIntub = (o?.maintenanceMedications ?? [])
+            .any(_isPostIntubationLine) ||
+        (o?.specialOrders ?? []).any(_isPostIntubationLine);
+    _forIntubation = hasRsi || hasPostIntub;
+
     _informedDrCtrl.text = o?.attendingInformedName ?? '';
     _informedTimeCtrl.text = (o?.attendingInformedTime ?? '').isEmpty
         ? DateFormat('HH:mm').format(DateTime.now())
@@ -613,8 +642,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     widget.onOrderUpdated(updated);
   }
 
-  /// Pops out the complete Intubation Protocol dialog when the Intubation chip
-  /// in O2 Support is clicked.
   Future<void> _openIntubationProtocolDialog() async {
     if (widget.orderSet == null) return;
     await _loadMedBank();
@@ -840,7 +867,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
           ? ' (${entry.option.clinicalNote})'
           : '';
 
-      return 'RSI ${entry.option.phase}: ${entry.option.drugName} $totalStr $doseUnitShort (${_cleanNumber(entry.option.mkDose)} ${entry.option.doseUnit}) ${entry.option.route}$volSegment$noteSegment';
+      return 'RSI: [${entry.option.phase}] ${entry.option.drugName} $totalStr $doseUnitShort (${_cleanNumber(entry.option.mkDose)} ${entry.option.doseUnit}) ${entry.option.route}$volSegment$noteSegment';
     }
 
     final applied = await showDialog<bool>(
@@ -901,6 +928,11 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             selectedRsiEntries
                                 .removeWhere((e) => e.option.id == opt.id);
                           } else {
+                            // Keep one Paralytic at a time so conflicting paralytics aren't stacked
+                            if (phaseKey == 'Paralytic') {
+                              selectedRsiEntries.removeWhere(
+                                  (e) => e.option.phase == 'Paralytic');
+                            }
                             selectedRsiEntries
                                 .add(_SelectedRsiEntry(option: opt));
                           }
@@ -920,7 +952,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
           return AlertDialog(
             title: const Text(
-              'Intubation Orders (Auto-Computed RSI Chips & IBW Vt)',
+              'Intubation Orders (Separated RSI Medications & Post-Intubation Care)',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
             content: SizedBox(
@@ -1018,33 +1050,19 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     ),
                     const SizedBox(height: 10),
                     const Text(
-                      '1. PRE-INTUBATION PREPARATION & CONSENT',
+                      'PART A — RAPID SEQUENCE INTUBATION (RSI) MEDICATIONS',
                       style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                          color: ClinicalColors.emergencyRed),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      '• Secure written informed consent for intubation & ICU care (or document life-saving rationale).\n'
-                      '• Hook to continuous ECG, SpO2, NIBP/arterial line, and waveform ETCO2.\n'
-                      '• Pre-oxygenate with 100% O2 via NRBM or BVM for 3-5 mins; sniffing position / 30 deg HOB.',
-                      style: TextStyle(fontSize: 11.5),
-                    ),
-                    const Divider(height: 16),
-                    Text(
-                      '2. RAPID SEQUENCE INTUBATION (RSI) MEDICATIONS (TAP OPTIONS • AUTO-COMPUTED FOR ${_cleanNumber(actualWt)} KG)',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
                           color: ClinicalColors.emergencyRed),
                     ),
                     const SizedBox(height: 6),
-                    buildRsiChipRow('Pre-Treatment Agents:', 'Pre-Treatment'),
+                    buildRsiChipRow('1. Pre-Treatment Agents:', 'Pre-Treatment'),
                     const SizedBox(height: 8),
-                    buildRsiChipRow('Induction Agents:', 'Induction'),
+                    buildRsiChipRow('2. Induction Agents:', 'Induction'),
                     const SizedBox(height: 8),
-                    buildRsiChipRow('Paralytic Agents:', 'Paralytic'),
+                    buildRsiChipRow(
+                        '3. Paralytic Agent (Single Select):', 'Paralytic'),
                     if (selectedRsiEntries.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -1060,7 +1078,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Computed RSI Orders (Weight x mkdose):',
+                              'Computed RSI Medication Block (Weight x mkdose):',
                               style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 11.5,
@@ -1068,7 +1086,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             ),
                             const SizedBox(height: 4),
                             ...selectedRsiEntries.map((entry) {
-                              final line = formatRsiEntryLine(entry, actualWt);
+                              final line = _stripOrderTag(
+                                  formatRsiEntryLine(entry, actualWt));
                               return Row(
                                 children: [
                                   Expanded(
@@ -1090,12 +1109,12 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                         ),
                       ),
                     ],
-                    const Divider(height: 16),
+                    const Divider(height: 20),
                     const Text(
-                      '3 & 4. TUBE PLACEMENT, CONFIRMATION & MONITORING',
+                      'PART B — POST-INTUBATION ORDERS (AIRWAY, VENTILATOR & MEDICATIONS)',
                       style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
                           color: ClinicalColors.normalGreen),
                     ),
                     const SizedBox(height: 6),
@@ -1142,15 +1161,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                         ),
                       ],
                     ),
-                    const Divider(height: 16),
-                    const Text(
-                      '5. MECHANICAL VENTILATION (Vt = IBW x mL/kg)',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                          color: ClinicalColors.normalGreen),
-                    ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 10),
                     Row(
                       children: [
                         const Text('Target mL/kg IBW: ',
@@ -1235,13 +1246,11 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                         ),
                       ],
                     ),
-                    const Divider(height: 16),
+                    const SizedBox(height: 10),
                     const Text(
-                      '6. POST-INTUBATION ANALGESIA, SEDATION & SUP (FROM MEDICATION BANK)',
+                      'Post-Intubation Analgesia, Sedation & Stress Ulcer Prophylaxis (from Medication Bank):',
                       style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                          color: ClinicalColors.normalGreen),
+                          fontWeight: FontWeight.w700, fontSize: 11.5),
                     ),
                     const SizedBox(height: 6),
                     if (_medBank.isEmpty)
@@ -1321,7 +1330,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                 ),
                 onPressed: () => Navigator.pop(ctx, true),
                 icon: const Icon(Icons.check, size: 18),
-                label: const Text('Apply Intubation Orders to Chart'),
+                label: const Text('Apply Separated RSI & Post-Intubation Orders'),
               ),
             ],
           );
@@ -1346,12 +1355,10 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     final actualWt = _weightKg ?? 60.0;
     final ibw = calcModalIbw();
 
-    // 1. Add auto-computed RSI orders to STAT Medications
+    // 1. Replace previous RSI block cleanly so re-editing never duplicates RSI entries
+    updated.statMedications.removeWhere(_isRsiLine);
     for (final entry in selectedRsiEntries) {
-      final line = formatRsiEntryLine(entry, actualWt);
-      if (!updated.statMedications.contains(line)) {
-        updated.statMedications.add(line);
-      }
+      updated.statMedications.add(formatRsiEntryLine(entry, actualWt));
     }
 
     // 2. Update O2 Support with Intubation + Mechanical Ventilation settings
@@ -1366,26 +1373,24 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     updated.nursing['vitals'] =
         'Continuous ECG, SpO2, Waveform ETCO2; VS & Neuro (GCS, pupils) q15m x 1h, q30m x 2h, then q1h once stable; Strict Hourly I&O';
 
-    // 4. Add Medication Bank Post-Intubation orders to Maintenance Medications
+    // 4. Separate Post-Intubation Medications (tagged POST-INTUB:)
+    updated.maintenanceMedications.removeWhere(_isPostIntubationLine);
     for (final med in selectedPostIntubMeds) {
-      final line = _buildFormattedMedOrderLine(med, overrideWeight: actualWt);
-      if (!updated.maintenanceMedications.contains(line)) {
-        updated.maintenanceMedications.add(line);
-      }
+      final line =
+          'POST-INTUB: ${_buildFormattedMedOrderLine(med, overrideWeight: actualWt)}';
+      updated.maintenanceMedications.add(line);
     }
 
-    // 5. Add Pre-intubation prep, ETT confirmation & airway care to Special Orders
-    final intubationSpecialOrders = [
-      'PRE-INTUBATION: Secure written informed consent for intubation & ICU care (or document life-saving rationale); pre-oxygenate with 100% O2 via NRBM/BVM x 3-5 mins; sniffing position / 30 deg HOB.',
-      'ETT PLACEMENT: Insert ETT size ${ettSizeCtrl.text.trim()} mm, inflate cuff, secure at ${ettDepthCtrl.text.trim()} cm at lips/incisors; confirm via waveform/colorimetric ETCO2, bilateral breath sounds & absent epigastric sounds.',
-      if (tubeChoice != 'None') 'Insert $tubeChoice post-intubation.',
-      'VENT & AIRWAY CARE: Check ETT cuff pressure q8h (maintain 20-30 cmH2O), suction ETT PRN aseptically, chlorhexidine oral care, DVT & pressure ulcer prophylaxis.',
+    // 5. Separate Post-Intubation Airway & Nursing Care (tagged POST-INTUB:)
+    updated.specialOrders.removeWhere(_isPostIntubationLine);
+    final postIntubCareOrders = [
+      'POST-INTUB: PRE-INTUBATION: Secure written informed consent for intubation & ICU care (or document life-saving rationale); pre-oxygenate with 100% O2 via NRBM/BVM x 3-5 mins; sniffing position / 30 deg HOB.',
+      'POST-INTUB: ETT PLACEMENT: Insert ETT size ${ettSizeCtrl.text.trim()} mm, inflate cuff, secure at ${ettDepthCtrl.text.trim()} cm at lips/incisors; confirm via waveform/colorimetric ETCO2, bilateral breath sounds & absent epigastric sounds.',
+      if (tubeChoice != 'None')
+        'POST-INTUB: Insert $tubeChoice post-intubation.',
+      'POST-INTUB: VENT & AIRWAY CARE: Check ETT cuff pressure q8h (maintain 20-30 cmH2O), suction ETT PRN aseptically, chlorhexidine oral care, DVT & pressure ulcer prophylaxis.',
     ];
-    for (final line in intubationSpecialOrders) {
-      if (!updated.specialOrders.contains(line)) {
-        updated.specialOrders.add(line);
-      }
-    }
+    updated.specialOrders.addAll(postIntubCareOrders);
 
     // 6. Add STAT Diagnostics
     const statIntubLabs = [
@@ -1499,1364 +1504,4 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     widget.onOrderUpdated(syncedOrder);
 
     await _savePhysicianProfile();
-    if (_nameCtrl.text.trim().isNotEmpty) {
-      await _saveChartPerPatientName();
-    }
-    if (!mounted) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => PdfPreviewScreen(
-          facilityTitle: _facilityCtrl.text.trim(),
-          patientName: _nameCtrl.text.trim(),
-          ageSex: _ageSexCtrl.text.trim(),
-          room: _roomCtrl.text.trim(),
-          weightKg: _weightKg,
-          egfrMlMin: _egfrMlMin,
-          dateTimeStr: _dateTimeCtrl.text.trim(),
-          doctorName: _doctorNameCtrl.text.trim(),
-          licenseNo: _licenseCtrl.text.trim(),
-          attendingEmPhysician: _admittingDrCtrl.text.trim(),
-          orderSet: syncedOrder,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRespiratorySettingsBox(String currentO2) {
-    final lower = currentO2.toLowerCase();
-    final isCpap = lower.startsWith('cpap');
-    final isBipap = lower.startsWith('bipap');
-    final isIntubation = lower.startsWith('intubation') || _forIntubation;
-    final isMechVent =
-        lower.startsWith('mechanical ventilator') || isIntubation;
-
-    if (!isCpap && !isBipap && !isMechVent) {
-      return const SizedBox.shrink();
-    }
-
-    final ibw = _computeIdealBodyWeightKg();
-
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: isIntubation
-            ? ClinicalColors.emergencyRed.withOpacity(0.06)
-            : ClinicalColors.normalGreen.withOpacity(0.06),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isIntubation
-              ? ClinicalColors.emergencyRed.withOpacity(0.45)
-              : ClinicalColors.normalGreen.withOpacity(0.35),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  isCpap
-                      ? 'CPAP Settings (Single Continuous Pressure)'
-                      : isBipap
-                          ? 'BiPAP Settings (Bilevel IPAP / EPAP)'
-                          : isIntubation
-                              ? 'Intubation & Mechanical Ventilator Settings (Vt = IBW x mL/kg)'
-                              : 'Mechanical Ventilator Settings (Vt = IBW x mL/kg)',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12,
-                    color: isIntubation
-                        ? ClinicalColors.emergencyRed
-                        : ClinicalColors.normalGreen,
-                  ),
-                ),
-              ),
-              if (isIntubation)
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: ClinicalColors.emergencyRed,
-                    side: const BorderSide(color: ClinicalColors.emergencyRed),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: _openIntubationProtocolDialog,
-                  icon: const Icon(Icons.edit_note, size: 16),
-                  label: const Text('Edit RSI / ETT Details',
-                      style: TextStyle(fontSize: 11)),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (isCpap)
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _cpapPeepCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => _syncRespiratorySettings('CPAP'),
-                    decoration: const InputDecoration(
-                      labelText: 'CPAP / PEEP (cmH2O)',
-                      hintText: '5-12',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: _cpapFio2Ctrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => _syncRespiratorySettings('CPAP'),
-                    decoration: const InputDecoration(
-                      labelText: 'FiO2 (%)',
-                      hintText: '21-100',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          if (isBipap)
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _bipapIpapCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
-                    decoration: const InputDecoration(
-                      labelText: 'IPAP (cmH2O)',
-                      hintText: '10-20',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: TextField(
-                    controller: _bipapEpapCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
-                    decoration: const InputDecoration(
-                      labelText: 'EPAP (cmH2O)',
-                      hintText: '5-10',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: TextField(
-                    controller: _bipapFio2Ctrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
-                    decoration: const InputDecoration(
-                      labelText: 'FiO2 (%)',
-                      hintText: '21-100',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: TextField(
-                    controller: _bipapRateCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
-                    decoration: const InputDecoration(
-                      labelText: 'Backup RR (opt)',
-                      hintText: 'bpm',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          if (isMechVent) ...[
-            Row(
-              children: [
-                Text(
-                  ibw != null
-                      ? 'IBW: ${ibw.toStringAsFixed(1)} kg  •  Target Vt:'
-                      : 'Enter Ht (cm) above for IBW  •  Target Vt:',
-                  style: const TextStyle(
-                      fontSize: 11.5, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(width: 6),
-                ...[6.0, 7.0, 8.0].map((factor) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: ChoiceChip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text('${factor.toInt()} mL/kg',
-                          style: const TextStyle(fontSize: 10.5)),
-                      selected: _ventMlPerKg == factor,
-                      onSelected: (_) {
-                        setState(() {
-                          _ventMlPerKg = factor;
-                          _recalculateVentVtFromHeight();
-                        });
-                      },
-                    ),
-                  );
-                }),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: DropdownButtonFormField<String>(
-                    value: _ventMode,
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Mode',
-                      isDense: true,
-                    ),
-                    items: ['AC/VC', 'AC/PC', 'SIMV', 'PSV']
-                        .map((m) => DropdownMenuItem(
-                              value: m,
-                              child:
-                                  Text(m, style: const TextStyle(fontSize: 12)),
-                            ))
-                        .toList(),
-                    onChanged: (v) {
-                      if (v == null) return;
-                      setState(() => _ventMode = v);
-                      _syncRespiratorySettings('Mechanical Ventilator');
-                    },
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: _ventTvPinspCtrl,
-                    onChanged: (_) =>
-                        _syncRespiratorySettings('Mechanical Ventilator'),
-                    decoration: const InputDecoration(
-                      labelText: 'TV (mL) / Pinsp (cmH2O)',
-                      hintText: 'e.g., 420 mL or 14 cmH2O',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _ventRrCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) =>
-                        _syncRespiratorySettings('Mechanical Ventilator'),
-                    decoration: const InputDecoration(
-                      labelText: 'RR (bpm)',
-                      hintText: '12-20',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: TextField(
-                    controller: _ventPeepCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) =>
-                        _syncRespiratorySettings('Mechanical Ventilator'),
-                    decoration: const InputDecoration(
-                      labelText: 'PEEP (cmH2O)',
-                      hintText: '5',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: TextField(
-                    controller: _ventFio2Ctrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) =>
-                        _syncRespiratorySettings('Mechanical Ventilator'),
-                    decoration: const InputDecoration(
-                      labelText: 'FiO2 (%)',
-                      hintText: '50',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 6),
-          Text(
-            'Order line: $currentO2',
-            style: const TextStyle(fontSize: 11.5, fontStyle: FontStyle.italic),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMedicationBankSelector() {
-    if (_medBank.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: ClinicalColors.emergencyRed.withOpacity(0.07),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Medication Bank is empty. Add medications in the Med Bank & Drip tab to insert orders here.',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Refresh Medication Bank',
-              icon: const Icon(Icons.refresh, size: 18),
-              onPressed: _loadMedBank,
-            ),
-          ],
-        ),
-      );
-    }
-
-    final pinnedQuickMeds = _medBank
-        .where((m) => m.isEmergency || m.route.toLowerCase().contains('drip'))
-        .take(6)
-        .toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              'Select from Medication Bank (${_medBank.length} drugs):',
-              style:
-                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5),
-            ),
-            const SizedBox(width: 4),
-            InkWell(
-              onTap: _loadMedBank,
-              borderRadius: BorderRadius.circular(12),
-              child: const Padding(
-                padding: EdgeInsets.all(2),
-                child: Icon(Icons.refresh, size: 15),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        RawAutocomplete<CustomMedication>(
-          textEditingController: _medSearchCtrl,
-          focusNode: _medSearchFocus,
-          displayStringForOption: _formatMedDisplayTitle,
-          optionsBuilder: (TextEditingValue textEditingValue) {
-            final query = textEditingValue.text.trim().toLowerCase();
-            if (query.isEmpty) {
-              return const Iterable<CustomMedication>.empty();
-            }
-            return _medBank.where((med) =>
-                med.genericName.toLowerCase().contains(query) ||
-                med.brandName.toLowerCase().contains(query) ||
-                med.route.toLowerCase().contains(query) ||
-                med.frequency.toLowerCase().contains(query) ||
-                _formatMedSubtitle(med).toLowerCase().contains(query));
-          },
-          onSelected: _onSelectMedicationFromBank,
-          fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
-            return TextField(
-              controller: controller,
-              focusNode: focusNode,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText:
-                    'Search Medication Bank (e.g., Ceftriaxone, Norepi, Fentanyl)...',
-                prefixIcon: const Icon(Icons.search, size: 19),
-                suffixIcon: controller.text.isNotEmpty
-                    ? IconButton(
-                        tooltip: 'Clear search',
-                        icon: const Icon(Icons.clear, size: 18),
-                        onPressed: () {
-                          controller.clear();
-                          setState(() {});
-                        },
-                      )
-                    : null,
-                isDense: true,
-              ),
-            );
-          },
-          optionsViewBuilder: (context, onSelected, options) {
-            return Align(
-              alignment: Alignment.topLeft,
-              child: Material(
-                elevation: 4,
-                borderRadius: BorderRadius.circular(8),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxHeight: 260,
-                    maxWidth: 520,
-                  ),
-                  child: ListView.separated(
-                    padding: EdgeInsets.zero,
-                    shrinkWrap: true,
-                    itemCount: options.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final med = options.elementAt(index);
-                      final isStat = med.isEmergency ||
-                          med.route.toLowerCase().contains('drip');
-                      return ListTile(
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        title: Text(
-                          _formatMedDisplayTitle(med),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                          ),
-                        ),
-                        subtitle: Text(
-                          _formatMedSubtitle(med),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                        trailing: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: (isStat
-                                    ? ClinicalColors.emergencyRed
-                                    : ClinicalColors.normalGreen)
-                                .withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            isStat ? '+ STAT' : '+ Maint',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: isStat
-                                  ? ClinicalColors.emergencyRed
-                                  : ClinicalColors.normalGreen,
-                            ),
-                          ),
-                        ),
-                        onTap: () => onSelected(med),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-        if (pinnedQuickMeds.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: pinnedQuickMeds.map((m) {
-              return ActionChip(
-                label: Text('+ ${_formatMedDisplayTitle(m)}',
-                    style: const TextStyle(fontSize: 11)),
-                onPressed: () => _onSelectMedicationFromBank(m),
-              );
-            }).toList(),
-          ),
-        ],
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final o = widget.orderSet;
-    if (o == null) {
-      return const Center(
-          child: Text('Select or create a Doctors Order first.'));
-    }
-
-    String w(String raw) => DoctorOrderSet.resolveWeightTokens(raw, _weightKg);
-    final currentVitalsLower = (o.nursing['vitals'] ?? '').toLowerCase();
-    final currentO2 = o.nursing['o2_support'] ?? '';
-    final extraRedSigns = o.highRiskRedSigns
-        .where((s) => !_individualRedSigns.contains(s))
-        .toList();
-
-    return Column(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: const BoxDecoration(
-            border:
-                Border(bottom: BorderSide(color: ClinicalColors.subtleBorder)),
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: _facilityCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Form Title',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Patient Name (Required to Save)',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    width: 72,
-                    child: TextField(
-                      controller: _weightCtrl,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'Wt (kg)',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    width: 72,
-                    child: TextField(
-                      controller: _heightCtrl,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) {
-                        setState(() {
-                          _recalculateVentVtFromHeight();
-                        });
-                        _syncHeaderAdmissionFields();
-                      },
-                      decoration: const InputDecoration(
-                        labelText: 'Ht (cm)',
-                        hintText: 'IBW',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    width: 74,
-                    child: TextField(
-                      controller: _egfrCtrl,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                        labelText: 'eGFR',
-                        hintText: 'mL/min',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: _ageSexCtrl,
-                      onChanged: (_) {
-                        setState(() {
-                          _recalculateVentVtFromHeight();
-                        });
-                      },
-                      decoration: const InputDecoration(
-                        labelText: 'Age / Sex',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _roomCtrl,
-                      onChanged: (_) => _syncHeaderAdmissionFields(),
-                      decoration: const InputDecoration(
-                        labelText: 'Room / Unit',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 2,
-                    child: DropdownButtonFormField<String>(
-                      value: _dispositionOptions
-                              .contains(_dispositionCtrl.text.trim())
-                          ? _dispositionCtrl.text.trim()
-                          : null,
-                      isDense: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Disposition',
-                        isDense: true,
-                      ),
-                      items: _dispositionOptions
-                          .map((d) => DropdownMenuItem(
-                                value: d,
-                                child: Text(d,
-                                    style: const TextStyle(fontSize: 13)),
-                              ))
-                          .toList(),
-                      onChanged: (val) {
-                        if (val == null) return;
-                        setState(() => _dispositionCtrl.text = val);
-                        _syncHeaderAdmissionFields();
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _dateTimeCtrl,
-                      decoration: InputDecoration(
-                        labelText: 'Date & Time',
-                        isDense: true,
-                        suffixIcon: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'Set Current Time Now',
-                              icon: const Icon(Icons.update, size: 18),
-                              onPressed: () => setState(() {
-                                _dateTimeCtrl.text =
-                                    DateFormat('MM/dd/yyyy HH:mm')
-                                        .format(DateTime.now());
-                              }),
-                            ),
-                            IconButton(
-                              tooltip: 'Pick Date & Time',
-                              icon: const Icon(Icons.calendar_today, size: 16),
-                              onPressed: _pickCustomDateTime,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _doctorNameCtrl,
-                      onChanged: (_) => _savePhysicianProfile(),
-                      decoration: const InputDecoration(
-                        labelText: 'Ordering Doctor',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: _licenseCtrl,
-                      onChanged: (_) => _savePhysicianProfile(),
-                      decoration: const InputDecoration(
-                        labelText: 'License No.',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _admittingDrCtrl,
-                      onChanged: (_) {
-                        _savePhysicianProfile();
-                        _syncHeaderAdmissionFields();
-                      },
-                      decoration: const InputDecoration(
-                        labelText: 'Admitting Physician',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final synced = o.copyWith();
-                      synced.admission['room'] = _roomCtrl.text.trim();
-                      synced.admission['disposition'] =
-                          _dispositionCtrl.text.trim();
-                      if (_heightCtrl.text.trim().isNotEmpty) {
-                        synced.admission['height_cm'] = _heightCtrl.text.trim();
-                      }
-                      if (_admittingDrCtrl.text.trim().isNotEmpty) {
-                        synced.admission['service'] =
-                            _admittingDrCtrl.text.trim();
-                      }
-                      final edited = await Navigator.push<DoctorOrderSet>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              ManualOrderBuilderScreen(initialOrderSet: synced),
-                        ),
-                      );
-                      if (edited != null) {
-                        final newRoom = (edited.admission['room'] ?? '').trim();
-                        final newDisp =
-                            (edited.admission['disposition'] ?? '').trim();
-                        final newService =
-                            (edited.admission['service'] ?? '').trim();
-                        setState(() {
-                          if (newRoom.isNotEmpty) _roomCtrl.text = newRoom;
-                          if (newDisp.isNotEmpty) {
-                            _dispositionCtrl.text = newDisp;
-                          }
-                          if (newService.isNotEmpty &&
-                              !newService.contains('______')) {
-                            _admittingDrCtrl.text = newService;
-                          }
-                        });
-                        widget.onOrderUpdated(edited);
-                      }
-                    },
-                    icon: const Icon(Icons.checklist, size: 17),
-                    label: const Text('Edit ABCDE & Full Orders'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: ClinicalColors.normalGreen,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: _saveChartPerPatientName,
-                    icon: const Icon(Icons.save_outlined, size: 17),
-                    label: const Text('Save Chart'),
-                  ),
-                  const Spacer(),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: ClinicalColors.emergencyRed,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: _openPdfPreview,
-                    icon: const Icon(Icons.visibility_outlined, size: 18),
-                    label: const Text('Preview & Print'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(12),
-            children: [
-              Builder(
-                builder: (context) {
-                  final liveAlerts =
-                      ClinicalSafetyService.auditOrderBeforePrint(
-                    orderSet: o,
-                    weightKg: _weightKg,
-                    egfrMlMin: _egfrMlMin,
-                  );
-                  return _MinimalSectionCard(
-                    title:
-                        'MEDICATION GUARDRAILS (DOSE, ROUTE, WEIGHT & AKI/CKD eGFR)',
-                    accent: liveAlerts.isEmpty
-                        ? ClinicalColors.normalGreen
-                        : ClinicalColors.emergencyRed,
-                    child: liveAlerts.isEmpty
-                        ? const Text(
-                            'All medication dose, route, weight cross-check, and AKI/CKD eGFR checks clear.',
-                            style: TextStyle(
-                                fontSize: 12,
-                                color: ClinicalColors.normalGreen,
-                                fontWeight: FontWeight.w600),
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: liveAlerts
-                                .map((al) => Padding(
-                                      padding: const EdgeInsets.only(bottom: 6),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            '[${al.category}] ${al.title}: ${al.detail}',
-                                            style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w700,
-                                                color: ClinicalColors
-                                                    .emergencyRed),
-                                          ),
-                                          if (al.suggestedAdjustment.isNotEmpty)
-                                            Text(
-                                              'Guardrail: ${al.suggestedAdjustment}',
-                                              style: const TextStyle(
-                                                  fontSize: 11.5),
-                                            ),
-                                        ],
-                                      ),
-                                    ))
-                                .toList(),
-                          ),
-                  );
-                },
-              ),
-              _MinimalSectionCard(
-                title: 'HIGH-RISK RED SIGNS',
-                accent: ClinicalColors.emergencyRed,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: ['Red', 'Yellow', 'Green'].map((cat) {
-                        final selected = o.triageCategory == cat;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            label: Text('Triage: $cat',
-                                style: const TextStyle(fontSize: 11.5)),
-                            selected: selected,
-                            onSelected: (_) => widget.onOrderUpdated(
-                                o.copyWith(triageCategory: cat)),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        ..._individualRedSigns,
-                        ...extraRedSigns,
-                      ].map((sign) {
-                        final active = o.highRiskRedSigns.contains(sign);
-                        return FilterChip(
-                          label:
-                              Text(sign, style: const TextStyle(fontSize: 11)),
-                          selected: active,
-                          checkmarkColor: ClinicalColors.emergencyRed,
-                          selectedColor:
-                              ClinicalColors.emergencyRed.withOpacity(0.14),
-                          onSelected: (v) => _toggleRedSign(sign, v),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _customRedSignCtrl,
-                            decoration: const InputDecoration(
-                              hintText: 'Add custom high-risk sign...',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: ClinicalColors.emergencyRed,
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed: _addEncodedRedSign,
-                          child: const Text('+ Add Sign'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              _MinimalSectionCard(
-                title: 'PRIMARY & SECONDARY SURVEY (PROGRESS NOTE)',
-                accent: o.isEmergency
-                    ? ClinicalColors.emergencyRed
-                    : ClinicalColors.normalGreen,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Working Impression: ${o.workingImpression}',
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                    if (o.coManagement.trim().isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text('Co-Management: ${o.coManagement}',
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w600)),
-                      ),
-                    const SizedBox(height: 4),
-                    Text('A (Airway): ${o.primarySurvey['airway'] ?? ''}'),
-                    Text(
-                        'B (Breathing): ${o.primarySurvey['breathing'] ?? ''}'),
-                    Text(
-                        'C (Circulation): ${o.primarySurvey['circulation'] ?? ''}'),
-                    Text(
-                        'D (Disability): ${o.primarySurvey['disability'] ?? ''}'),
-                    Text('E (Exposure): ${o.primarySurvey['exposure'] ?? ''}'),
-                    const Divider(height: 14),
-                    Text(
-                      'SAMPLE: S: ${o.secondarySurvey['symptoms'] ?? ''} | A: ${o.secondarySurvey['allergies'] ?? ''} | M: ${o.secondarySurvey['medications'] ?? ''} | P: ${o.secondarySurvey['past_history'] ?? ''}',
-                    ),
-                  ],
-                ),
-              ),
-              _MinimalSectionCard(
-                title: 'O2 SUPPORT & VITALS MONITORING',
-                accent: ClinicalColors.normalGreen,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('O2 Support:',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 12)),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: _quickO2Checkboxes.map((opt) {
-                        final lowerO2 = currentO2.toLowerCase();
-                        final selected = (opt == 'CPAP' &&
-                                lowerO2.startsWith('cpap')) ||
-                            (opt == 'BiPAP' && lowerO2.startsWith('bipap')) ||
-                            (opt == 'Mechanical Ventilator' &&
-                                lowerO2.startsWith('mechanical ventilator')) ||
-                            (opt == 'Intubation' &&
-                                (lowerO2.startsWith('intubation') ||
-                                    _forIntubation)) ||
-                            currentO2 == opt;
-                        return FilterChip(
-                          label: Text(
-                            opt,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: opt == 'Intubation'
-                                  ? FontWeight.w700
-                                  : FontWeight.normal,
-                              color: opt == 'Intubation'
-                                  ? ClinicalColors.emergencyRed
-                                  : null,
-                            ),
-                          ),
-                          selected: selected,
-                          selectedColor: opt == 'Intubation'
-                              ? ClinicalColors.emergencyRed.withOpacity(0.16)
-                              : null,
-                          checkmarkColor: opt == 'Intubation'
-                              ? ClinicalColors.emergencyRed
-                              : null,
-                          onSelected: (_) => _selectO2Checkbox(opt),
-                        );
-                      }).toList(),
-                    ),
-                    _buildRespiratorySettingsBox(currentO2),
-                    const SizedBox(height: 8),
-                    const Text('Monitoring & I&O:',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 12)),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: _quickMonitoringCheckboxes.map((opt) {
-                        final selected =
-                            currentVitalsLower.contains(opt.toLowerCase());
-                        return FilterChip(
-                          label:
-                              Text(opt, style: const TextStyle(fontSize: 11.5)),
-                          selected: selected,
-                          onSelected: (v) => _toggleMonitoringCheckbox(opt, v),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ),
-              ),
-              _MinimalSectionCard(
-                title: 'LABORATORY & IMAGING',
-                accent: ClinicalColors.normalGreen,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _customLabCtrl,
-                            decoration: const InputDecoration(
-                              hintText: 'Add lab or imaging...',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: ClinicalColors.normalGreen,
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed: _addManualLabOrImaging,
-                          child: const Text('+ Add Lab'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: o.labsSelected
-                          .map((lab) => InputChip(
-                                label: Text(lab,
-                                    style: const TextStyle(fontSize: 12)),
-                                onDeleted: () {
-                                  final updated = o.copyWith();
-                                  updated.labsSelected.remove(lab);
-                                  widget.onOrderUpdated(updated);
-                                },
-                              ))
-                          .toList(),
-                    ),
-                  ],
-                ),
-              ),
-              _MinimalSectionCard(
-                title: 'MEDICATIONS & IV FLUIDS (FROM MEDICATION BANK)',
-                accent: ClinicalColors.emergencyRed,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildMedicationBankSelector(),
-                    const SizedBox(height: 10),
-                    const Text('STAT / Emergency Medications:',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12.5,
-                            color: ClinicalColors.emergencyRed)),
-                    ...o.statMedications.asMap().entries.map((entry) => Row(
-                          children: [
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 3),
-                                child: Text('• ${w(entry.value)}'),
-                              ),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.close, size: 15),
-                              onPressed: () {
-                                final updated = o.copyWith();
-                                updated.statMedications.removeAt(entry.key);
-                                widget.onOrderUpdated(updated);
-                              },
-                            ),
-                          ],
-                        )),
-                    const SizedBox(height: 8),
-                    const Text('IV Fluids & Maintenance Medications:',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12.5,
-                            color: ClinicalColors.normalGreen)),
-                    ...o.ivFluids.asMap().entries.map((entry) => Row(
-                          children: [
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 3),
-                                child: Text('• ${w(entry.value)}'),
-                              ),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.close, size: 15),
-                              onPressed: () {
-                                final updated = o.copyWith();
-                                updated.ivFluids.removeAt(entry.key);
-                                widget.onOrderUpdated(updated);
-                              },
-                            ),
-                          ],
-                        )),
-                    ...o.maintenanceMedications
-                        .asMap()
-                        .entries
-                        .map((entry) => Row(
-                              children: [
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(top: 3),
-                                    child: Text('• ${w(entry.value)}'),
-                                  ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(Icons.close, size: 15),
-                                  onPressed: () {
-                                    final updated = o.copyWith();
-                                    updated.maintenanceMedications
-                                        .removeAt(entry.key);
-                                    widget.onOrderUpdated(updated);
-                                  },
-                                ),
-                              ],
-                            )),
-                  ],
-                ),
-              ),
-              _MinimalSectionCard(
-                title: 'SPECIAL ORDERS & REASSESSMENT',
-                accent: ClinicalColors.inkPrimary,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _specialOrderFreeCtrl,
-                            maxLines: 3,
-                            decoration: const InputDecoration(
-                              hintText: 'Type special orders...',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: _addSpecialOrderLine,
-                          child: const Text('+ Add'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ...o.specialOrders.asMap().entries.map((entry) => ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text('• ${w(entry.value)}',
-                              style: const TextStyle(fontSize: 13)),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.close, size: 16),
-                            onPressed: () {
-                              final updated = o.copyWith();
-                              updated.specialOrders.removeAt(entry.key);
-                              widget.onOrderUpdated(updated);
-                            },
-                          ),
-                        )),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _reassessmentCtrl,
-                      maxLines: 2,
-                      onChanged: (_) => _syncOrderFields(),
-                      decoration: const InputDecoration(
-                        labelText: 'Reassessment / Repeat Vitals',
-                        isDense: true,
-                      ),
-                    ),
-                    const Divider(height: 12),
-                    Text('WOF: ${o.wof}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: ClinicalColors.emergencyRed)),
-                  ],
-                ),
-              ),
-              _MinimalSectionCard(
-                title: 'CO-MANAGEMENT & ATTENDING PHYSICIAN NOTIFICATION',
-                accent: ClinicalColors.normalGreen,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: _coMgmtCtrl,
-                      onChanged: (_) => _syncOrderFields(),
-                      decoration: const InputDecoration(
-                        labelText:
-                            'Co-management (Physician name, then service)',
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      activeColor: ClinicalColors.normalGreen,
-                      value: o.attendingInformedChecked,
-                      onChanged: (val) =>
-                          _syncOrderFields(checked: val ?? false),
-                      title: const Text(
-                        'Attending Physician Dr. (Name) informed at (Time)',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 13),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: TextField(
-                            controller: _informedDrCtrl,
-                            onChanged: (_) => _syncOrderFields(),
-                            decoration: const InputDecoration(
-                              labelText: 'Dr. (Name)',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 2,
-                          child: TextField(
-                            controller: _informedTimeCtrl,
-                            onChanged: (_) => _syncOrderFields(),
-                            decoration: InputDecoration(
-                              labelText: 'At (Time)',
-                              isDense: true,
-                              suffixIcon: IconButton(
-                                tooltip: 'Stamp Current Time',
-                                icon: const Icon(Icons.access_time, size: 18),
-                                onPressed: () {
-                                  _informedTimeCtrl.text =
-                                      DateFormat('HH:mm').format(DateTime.now());
-                                  _syncOrderFields();
-                                },
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _RsiDrugOption {
-  final String id;
-  final String phase;
-  final String chipLabel;
-  final String drugName;
-  final double mkDose;
-  final String doseUnit;
-  final double concPerMl;
-  final String concUnit;
-  final String route;
-  final double? maxDoseCap;
-  final String? clinicalNote;
-
-  const _RsiDrugOption({
-    required this.id,
-    required this.phase,
-    required this.chipLabel,
-    required this.drugName,
-    required this.mkDose,
-    required this.doseUnit,
-    required this.concPerMl,
-    required this.concUnit,
-    required this.route,
-    this.maxDoseCap,
-    this.clinicalNote,
-  });
-}
-
-class _SelectedRsiEntry {
-  final _RsiDrugOption option;
-
-  const _SelectedRsiEntry({required this.option});
-}
-
-class _MinimalSectionCard extends StatelessWidget {
-  final String title;
-  final Color accent;
-  final Widget child;
-
-  const _MinimalSectionCard({
-    required this.title,
-    required this.accent,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 4,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                      letterSpacing: 0.3,
-                      color: accent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
+    if (_nameCtrl.text.trim().isNotEmpty)
