@@ -258,7 +258,6 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     final list = await LocalDbService.getMedications();
     if (!mounted) return;
 
-    // Deduplicate medications by normalized genericName + dose + route
     final seen = <String>{};
     final deduplicated = <CustomMedication>[];
     for (final med in list) {
@@ -320,12 +319,14 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   }
 
   void _save() {
+    final fallbackTitle = _impressionCtrl.text.trim().isEmpty
+        ? 'Custom Doctor\'s Order'
+        : _impressionCtrl.text.trim();
+
     final result = DoctorOrderSet(
       id: widget.initialOrderSet?.id ?? const Uuid().v4(),
       title: _titleCtrl.text.trim().isEmpty
-          ? (_impressionCtrl.text.trim().isEmpty
-              ? "Custom Doctor's Order"
-              : _impressionCtrl.text.trim())
+          ? fallbackTitle
           : _titleCtrl.text.trim(),
       category: _isEmergency ? 'Emergency' : 'Routine / Ward',
       isEmergency: _isEmergency,
@@ -333,4 +334,6 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
       primarySurvey: {
         'airway': _airwayCtrl.text,
         'breathing': _breathingCtrl.text,
-        'circulation
+        'circulation': _circCtrl.text,
+        'disability': _disabilityCtrl.text,
+        'exposure
