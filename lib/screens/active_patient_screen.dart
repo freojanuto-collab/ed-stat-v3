@@ -40,7 +40,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   final _doctorNameCtrl =
       TextEditingController(text: 'FREOMEL RYAN E. JANUTO, MD');
   final _licenseCtrl = TextEditingController(text: '145966');
-  final _attendingEmCtrl = TextEditingController();
+  final _admittingDrCtrl = TextEditingController();
 
   final _customLabCtrl = TextEditingController();
   final _customRedSignCtrl = TextEditingController();
@@ -52,6 +52,23 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   final _reassessmentCtrl = TextEditingController();
   late TextEditingController _informedDrCtrl;
   late TextEditingController _informedTimeCtrl;
+
+  // CPAP controllers
+  final _cpapPeepCtrl = TextEditingController(text: '5');
+  final _cpapFio2Ctrl = TextEditingController(text: '40');
+
+  // BiPAP controllers
+  final _bipapIpapCtrl = TextEditingController(text: '12');
+  final _bipapEpapCtrl = TextEditingController(text: '5');
+  final _bipapFio2Ctrl = TextEditingController(text: '50');
+  final _bipapRateCtrl = TextEditingController(text: '');
+
+  // Mechanical Ventilator controllers
+  String _ventMode = 'AC/VC';
+  final _ventTvPinspCtrl = TextEditingController(text: '420 mL');
+  final _ventRrCtrl = TextEditingController(text: '14');
+  final _ventPeepCtrl = TextEditingController(text: '5');
+  final _ventFio2Ctrl = TextEditingController(text: '50');
 
   bool _addAsStat = true;
   bool _isWeightBasedOrder = false;
@@ -84,11 +101,12 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   ];
 
   final List<String> _quickO2Checkboxes = [
-    'Room Air (O2 ONLY if SpO2 < 94%)',
+    'Room Air (NC if SpO2 < 94%)',
     'O2 via Nasal Cannula 2-4 LPM',
     'O2 via Face Mask 6-10 LPM',
     'O2 via NRBM 10-15 LPM',
-    'CPAP / BiPAP',
+    'CPAP',
+    'BiPAP',
     'Mechanical Ventilator',
   ];
 
@@ -138,7 +156,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     _dateTimeCtrl.dispose();
     _doctorNameCtrl.dispose();
     _licenseCtrl.dispose();
-    _attendingEmCtrl.dispose();
+    _admittingDrCtrl.dispose();
     _customLabCtrl.dispose();
     _customRedSignCtrl.dispose();
     _coMgmtCtrl.dispose();
@@ -149,6 +167,16 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     _reassessmentCtrl.dispose();
     _informedDrCtrl.dispose();
     _informedTimeCtrl.dispose();
+    _cpapPeepCtrl.dispose();
+    _cpapFio2Ctrl.dispose();
+    _bipapIpapCtrl.dispose();
+    _bipapEpapCtrl.dispose();
+    _bipapFio2Ctrl.dispose();
+    _bipapRateCtrl.dispose();
+    _ventTvPinspCtrl.dispose();
+    _ventRrCtrl.dispose();
+    _ventPeepCtrl.dispose();
+    _ventFio2Ctrl.dispose();
     super.dispose();
   }
 
@@ -272,13 +300,17 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       _dateTimeCtrl.text = s.dateTimeStr;
       _doctorNameCtrl.text = s.doctorName;
       _licenseCtrl.text = s.licenseNo;
-      _attendingEmCtrl.text = s.attendingEmPhysician;
+      _admittingDrCtrl.text = s.attendingEmPhysician;
     } else {
       _currentSavedPatientId = null;
       _dateTimeCtrl.text = DateFormat('MM/dd/yyyy HH:mm').format(DateTime.now());
       final orderRoom = (o?.admission['room'] ?? '').trim();
       if (orderRoom.isNotEmpty) {
         _roomCtrl.text = orderRoom;
+      }
+      final orderService = (o?.admission['service'] ?? '').trim();
+      if (orderService.isNotEmpty && !orderService.contains('______')) {
+        _admittingDrCtrl.text = orderService;
       }
     }
 
@@ -299,11 +331,14 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     _coMgmtCtrl.text = o?.coManagement ?? '';
   }
 
-  void _syncRoomAndDispositionToOrder() {
+  void _syncHeaderAdmissionFields() {
     if (widget.orderSet == null) return;
     final updated = widget.orderSet!.copyWith();
     updated.admission['room'] = _roomCtrl.text.trim();
     updated.admission['disposition'] = _dispositionCtrl.text.trim();
+    if (_admittingDrCtrl.text.trim().isNotEmpty) {
+      updated.admission['service'] = _admittingDrCtrl.text.trim();
+    }
     widget.onOrderUpdated(updated);
   }
 
@@ -315,7 +350,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
         _doctorNameCtrl.text =
             prof['doctor_name'] ?? 'FREOMEL RYAN E. JANUTO, MD';
         _licenseCtrl.text = prof['license_no'] ?? '145966';
-        _attendingEmCtrl.text = prof['attending_em'] ?? '';
+        if (_admittingDrCtrl.text.trim().isEmpty) {
+          _admittingDrCtrl.text = prof['attending_em'] ?? '';
+        }
       });
     }
   }
@@ -324,7 +361,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     await LocalDbService.savePhysicianProfile(
       doctorName: _doctorNameCtrl.text.trim(),
       licenseNo: _licenseCtrl.text.trim(),
-      attendingEm: _attendingEmCtrl.text.trim(),
+      attendingEm: _admittingDrCtrl.text.trim(),
     );
   }
 
@@ -366,6 +403,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     final syncedOrder = widget.orderSet!.copyWith();
     syncedOrder.admission['room'] = _roomCtrl.text.trim();
     syncedOrder.admission['disposition'] = _dispositionCtrl.text.trim();
+    if (_admittingDrCtrl.text.trim().isNotEmpty) {
+      syncedOrder.admission['service'] = _admittingDrCtrl.text.trim();
+    }
 
     _currentSavedPatientId ??= const Uuid().v4();
     final record = SavedPatientOrder(
@@ -378,7 +418,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       dateTimeStr: _dateTimeCtrl.text.trim(),
       doctorName: _doctorNameCtrl.text.trim(),
       licenseNo: _licenseCtrl.text.trim(),
-      attendingEmPhysician: _attendingEmCtrl.text.trim(),
+      attendingEmPhysician: _admittingDrCtrl.text.trim(),
       orderSet: syncedOrder,
       savedAtIso: DateTime.now().toUtc().toIso8601String(),
     );
@@ -433,10 +473,63 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     widget.onOrderUpdated(updated);
   }
 
+  String _composeCpapOrder() {
+    final peep =
+        _cpapPeepCtrl.text.trim().isEmpty ? '5' : _cpapPeepCtrl.text.trim();
+    final fio2 =
+        _cpapFio2Ctrl.text.trim().isEmpty ? '40' : _cpapFio2Ctrl.text.trim();
+    return 'CPAP (PEEP $peep cmH2O, FiO2 $fio2%)';
+  }
+
+  String _composeBipapOrder() {
+    final ipap =
+        _bipapIpapCtrl.text.trim().isEmpty ? '12' : _bipapIpapCtrl.text.trim();
+    final epap =
+        _bipapEpapCtrl.text.trim().isEmpty ? '5' : _bipapEpapCtrl.text.trim();
+    final fio2 =
+        _bipapFio2Ctrl.text.trim().isEmpty ? '50' : _bipapFio2Ctrl.text.trim();
+    final rate = _bipapRateCtrl.text.trim();
+    final rateStr = rate.isEmpty ? '' : ', Backup RR $rate bpm';
+    return 'BiPAP (IPAP $ipap / EPAP $epap cmH2O, FiO2 $fio2%$rateStr)';
+  }
+
+  String _composeMechVentOrder() {
+    final tvOrP = _ventTvPinspCtrl.text.trim().isEmpty
+        ? '420 mL'
+        : _ventTvPinspCtrl.text.trim();
+    final rr = _ventRrCtrl.text.trim().isEmpty ? '14' : _ventRrCtrl.text.trim();
+    final peep =
+        _ventPeepCtrl.text.trim().isEmpty ? '5' : _ventPeepCtrl.text.trim();
+    final fio2 =
+        _ventFio2Ctrl.text.trim().isEmpty ? '50' : _ventFio2Ctrl.text.trim();
+    return 'Mechanical Ventilator ($_ventMode, TV/Pinsp $tvOrP, RR $rr bpm, PEEP $peep cmH2O, FiO2 $fio2%)';
+  }
+
   void _selectO2Checkbox(String item) {
     if (widget.orderSet == null) return;
     final updated = widget.orderSet!.copyWith();
-    updated.nursing['o2_support'] = item;
+    if (item == 'CPAP') {
+      updated.nursing['o2_support'] = _composeCpapOrder();
+    } else if (item == 'BiPAP') {
+      updated.nursing['o2_support'] = _composeBipapOrder();
+    } else if (item == 'Mechanical Ventilator') {
+      updated.nursing['o2_support'] = _composeMechVentOrder();
+    } else {
+      updated.nursing['o2_support'] = item;
+    }
+    widget.onOrderUpdated(updated);
+  }
+
+  void _syncRespiratorySettings(String modeType) {
+    if (widget.orderSet == null) return;
+    final updated = widget.orderSet!.copyWith();
+    if (modeType == 'CPAP') {
+      updated.nursing['o2_support'] = _composeCpapOrder();
+    } else if (modeType == 'BiPAP') {
+      updated.nursing['o2_support'] = _composeBipapOrder();
+    } else if (modeType == 'Mechanical Ventilator') {
+      updated.nursing['o2_support'] = _composeMechVentOrder();
+    }
     widget.onOrderUpdated(updated);
   }
 
@@ -516,6 +609,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     );
     updated.admission['room'] = _roomCtrl.text.trim();
     updated.admission['disposition'] = _dispositionCtrl.text.trim();
+    if (_admittingDrCtrl.text.trim().isNotEmpty) {
+      updated.admission['service'] = _admittingDrCtrl.text.trim();
+    }
     widget.onOrderUpdated(updated);
   }
 
@@ -529,6 +625,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     );
     syncedOrder.admission['room'] = _roomCtrl.text.trim();
     syncedOrder.admission['disposition'] = _dispositionCtrl.text.trim();
+    if (_admittingDrCtrl.text.trim().isNotEmpty) {
+      syncedOrder.admission['service'] = _admittingDrCtrl.text.trim();
+    }
     widget.onOrderUpdated(syncedOrder);
 
     await _savePhysicianProfile();
@@ -549,9 +648,228 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
           dateTimeStr: _dateTimeCtrl.text.trim(),
           doctorName: _doctorNameCtrl.text.trim(),
           licenseNo: _licenseCtrl.text.trim(),
-          attendingEmPhysician: _attendingEmCtrl.text.trim(),
+          attendingEmPhysician: _admittingDrCtrl.text.trim(),
           orderSet: syncedOrder,
         ),
+      ),
+    );
+  }
+
+  Widget _buildRespiratorySettingsBox(String currentO2) {
+    final lower = currentO2.toLowerCase();
+    final isCpap = lower.startsWith('cpap');
+    final isBipap = lower.startsWith('bipap');
+    final isMechVent = lower.startsWith('mechanical ventilator');
+
+    if (!isCpap && !isBipap && !isMechVent) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: ClinicalColors.normalGreen.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: ClinicalColors.normalGreen.withOpacity(0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            isCpap
+                ? 'CPAP Settings (Single Continuous Pressure)'
+                : isBipap
+                    ? 'BiPAP Settings (Bilevel IPAP / EPAP)'
+                    : 'Mechanical Ventilator Initial Settings',
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+              color: ClinicalColors.normalGreen,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (isCpap)
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _cpapPeepCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('CPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'CPAP / PEEP (cmH2O)',
+                      hintText: '5-12',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _cpapFio2Ctrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('CPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'FiO2 (%)',
+                      hintText: '21-100',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          if (isBipap)
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _bipapIpapCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'IPAP (cmH2O)',
+                      hintText: '10-20',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _bipapEpapCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'EPAP (cmH2O)',
+                      hintText: '5-10',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _bipapFio2Ctrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'FiO2 (%)',
+                      hintText: '21-100',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _bipapRateCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'Backup RR (opt)',
+                      hintText: 'bpm',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          if (isMechVent) ...[
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: DropdownButtonFormField<String>(
+                    value: _ventMode,
+                    isDense: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Mode',
+                      isDense: true,
+                    ),
+                    items: ['AC/VC', 'AC/PC', 'SIMV', 'PSV']
+                        .map((m) => DropdownMenuItem(
+                              value: m,
+                              child:
+                                  Text(m, style: const TextStyle(fontSize: 12)),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setState(() => _ventMode = v);
+                      _syncRespiratorySettings('Mechanical Ventilator');
+                    },
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 3,
+                  child: TextField(
+                    controller: _ventTvPinspCtrl,
+                    onChanged: (_) =>
+                        _syncRespiratorySettings('Mechanical Ventilator'),
+                    decoration: const InputDecoration(
+                      labelText: 'TV (mL) / Pinsp (cmH2O)',
+                      hintText: 'e.g., 420 mL or 14 cmH2O',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _ventRrCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) =>
+                        _syncRespiratorySettings('Mechanical Ventilator'),
+                    decoration: const InputDecoration(
+                      labelText: 'RR (bpm)',
+                      hintText: '12-20',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _ventPeepCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) =>
+                        _syncRespiratorySettings('Mechanical Ventilator'),
+                    decoration: const InputDecoration(
+                      labelText: 'PEEP (cmH2O)',
+                      hintText: '5',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _ventFio2Ctrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) =>
+                        _syncRespiratorySettings('Mechanical Ventilator'),
+                    decoration: const InputDecoration(
+                      labelText: 'FiO2 (%)',
+                      hintText: '50',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            'Order line: $currentO2',
+            style: const TextStyle(fontSize: 11.5, fontStyle: FontStyle.italic),
+          ),
+        ],
       ),
     );
   }
@@ -807,7 +1125,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     flex: 3,
                     child: TextField(
                       controller: _roomCtrl,
-                      onChanged: (_) => _syncRoomAndDispositionToOrder(),
+                      onChanged: (_) => _syncHeaderAdmissionFields(),
                       decoration: const InputDecoration(
                         labelText: 'Room / Unit',
                         isDense: true,
@@ -837,7 +1155,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                       onChanged: (val) {
                         if (val == null) return;
                         setState(() => _dispositionCtrl.text = val);
-                        _syncRoomAndDispositionToOrder();
+                        _syncHeaderAdmissionFields();
                       },
                     ),
                   ),
@@ -903,24 +1221,18 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                   Expanded(
                     flex: 3,
                     child: TextField(
-                      controller: _attendingEmCtrl,
-                      onChanged: (_) => _savePhysicianProfile(),
+                      controller: _admittingDrCtrl,
+                      onChanged: (_) {
+                        _savePhysicianProfile();
+                        _syncHeaderAdmissionFields();
+                      },
                       decoration: const InputDecoration(
-                        labelText: 'Attending EM Physician',
+                        labelText: 'Admitting Physician',
                         isDense: true,
                       ),
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _coMgmtCtrl,
-                onChanged: (_) => _syncOrderFields(),
-                decoration: const InputDecoration(
-                  labelText: 'Co-management (Physician name, then service)',
-                  isDense: true,
-                ),
               ),
               const SizedBox(height: 8),
               Row(
@@ -931,6 +1243,10 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                       synced.admission['room'] = _roomCtrl.text.trim();
                       synced.admission['disposition'] =
                           _dispositionCtrl.text.trim();
+                      if (_admittingDrCtrl.text.trim().isNotEmpty) {
+                        synced.admission['service'] =
+                            _admittingDrCtrl.text.trim();
+                      }
                       final edited = await Navigator.push<DoctorOrderSet>(
                         context,
                         MaterialPageRoute(
@@ -942,10 +1258,16 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                         final newRoom = (edited.admission['room'] ?? '').trim();
                         final newDisp =
                             (edited.admission['disposition'] ?? '').trim();
+                        final newService =
+                            (edited.admission['service'] ?? '').trim();
                         setState(() {
                           if (newRoom.isNotEmpty) _roomCtrl.text = newRoom;
                           if (newDisp.isNotEmpty) {
                             _dispositionCtrl.text = newDisp;
+                          }
+                          if (newService.isNotEmpty &&
+                              !newService.contains('______')) {
+                            _admittingDrCtrl.text = newService;
                           }
                         });
                         widget.onOrderUpdated(edited);
@@ -1150,7 +1472,13 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                       spacing: 6,
                       runSpacing: 4,
                       children: _quickO2Checkboxes.map((opt) {
-                        final selected = currentO2 == opt;
+                        final lowerO2 = currentO2.toLowerCase();
+                        final selected = (opt == 'CPAP' &&
+                                lowerO2.startsWith('cpap')) ||
+                            (opt == 'BiPAP' && lowerO2.startsWith('bipap')) ||
+                            (opt == 'Mechanical Ventilator' &&
+                                lowerO2.startsWith('mechanical ventilator')) ||
+                            currentO2 == opt;
                         return FilterChip(
                           label:
                               Text(opt, style: const TextStyle(fontSize: 11.5)),
@@ -1159,6 +1487,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                         );
                       }).toList(),
                     ),
+                    _buildRespiratorySettingsBox(currentO2),
                     const SizedBox(height: 8),
                     const Text('Monitoring & I&O:',
                         style: TextStyle(
@@ -1366,11 +1695,21 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                 ),
               ),
               _MinimalSectionCard(
-                title: 'ATTENDING PHYSICIAN NOTIFICATION',
+                title: 'CO-MANAGEMENT & ATTENDING PHYSICIAN NOTIFICATION',
                 accent: ClinicalColors.normalGreen,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    TextField(
+                      controller: _coMgmtCtrl,
+                      onChanged: (_) => _syncOrderFields(),
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Co-management (Physician name, then service)',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       activeColor: ClinicalColors.normalGreen,
