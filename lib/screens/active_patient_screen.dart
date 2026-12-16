@@ -471,7 +471,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
     final savedRefusalNote = (o?.secondarySurvey['refusal_note'] ?? '').trim();
     _isComatoseOrMinor =
-        savedRefusalNote.contains("family/relatives") || _detectMinorOrComatose();
+        savedRefusalNote.contains('family/relatives') || _detectMinorOrComatose();
     if (savedRefusalNote.isNotEmpty) {
       _refusalNoteCtrl.text = savedRefusalNote;
     } else if (_selectedRefusalTypes.isNotEmpty) {
@@ -2934,4 +2934,266 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             fontWeight: FontWeight.w700,
                             fontSize: 12.5,
                             color: ClinicalColors.normalGreen)),
-                    ...o.ivFluids.asMap().entries.map((
+                    ...o.ivFluids.asMap().entries.map((entry) => Row(
+                          children: [
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text('• ${w(entry.value)}'),
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.close, size: 15),
+                              onPressed: () {
+                                final updated = o.copyWith();
+                                updated.ivFluids.removeAt(entry.key);
+                                widget.onOrderUpdated(updated);
+                              },
+                            ),
+                          ],
+                        )),
+                    ...generalMaintEntries.map((entry) => Row(
+                          children: [
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text('• ${w(entry.value)}'),
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.close, size: 15),
+                              onPressed: () {
+                                final updated = o.copyWith();
+                                updated.maintenanceMedications
+                                    .removeAt(entry.key);
+                                widget.onOrderUpdated(updated);
+                              },
+                            ),
+                          ],
+                        )),
+                  ],
+                ),
+              ),
+              _MinimalSectionCard(
+                title: 'SPECIAL ORDERS & REASSESSMENT',
+                accent: ClinicalColors.inkPrimary,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _specialOrderFreeCtrl,
+                            maxLines: 3,
+                            decoration: const InputDecoration(
+                              hintText: 'Type special orders...',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: _addSpecialOrderLine,
+                          child: const Text('+ Add'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ...generalSpecialEntries.map((entry) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('• ${w(entry.value)}',
+                              style: const TextStyle(fontSize: 13)),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.close, size: 16),
+                            onPressed: () {
+                              final updated = o.copyWith();
+                              updated.specialOrders.removeAt(entry.key);
+                              widget.onOrderUpdated(updated);
+                            },
+                          ),
+                        )),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _reassessmentCtrl,
+                      maxLines: 2,
+                      onChanged: (_) => _syncOrderFields(),
+                      decoration: const InputDecoration(
+                        labelText: 'Reassessment / Repeat Vitals',
+                        isDense: true,
+                      ),
+                    ),
+                    const Divider(height: 12),
+                    Text('WOF: ${o.wof}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: ClinicalColors.emergencyRed)),
+                  ],
+                ),
+              ),
+              _MinimalSectionCard(
+                title: 'CO-MANAGEMENT & ATTENDING PHYSICIAN NOTIFICATION',
+                accent: ClinicalColors.normalGreen,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: _coMgmtCtrl,
+                      onChanged: (_) => _syncOrderFields(),
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Co-management (Physician name, then service)',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      activeColor: ClinicalColors.normalGreen,
+                      value: o.attendingInformedChecked,
+                      onChanged: (val) =>
+                          _syncOrderFields(checked: val ?? false),
+                      title: const Text(
+                        'Attending Physician Dr. (Name) informed at (Time)',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: _informedDrCtrl,
+                            onChanged: (_) => _syncOrderFields(),
+                            decoration: const InputDecoration(
+                              labelText: 'Dr. (Name)',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: _informedTimeCtrl,
+                            onChanged: (_) => _syncOrderFields(),
+                            decoration: InputDecoration(
+                              labelText: 'At (Time)',
+                              isDense: true,
+                              suffixIcon: IconButton(
+                                tooltip: 'Stamp Current Time',
+                                icon: const Icon(Icons.access_time, size: 18),
+                                onPressed: () {
+                                  _informedTimeCtrl.text =
+                                      DateFormat('HH:mm').format(DateTime.now());
+                                  _syncOrderFields();
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RsiDrugOption {
+  final String id;
+  final String phase;
+  final String chipLabel;
+  final String drugName;
+  final double mkDose;
+  final String doseUnit;
+  final double concPerMl;
+  final String concUnit;
+  final String route;
+  final double? maxDoseCap;
+  final String? clinicalNote;
+
+  const _RsiDrugOption({
+    required this.id,
+    required this.phase,
+    required this.chipLabel,
+    required this.drugName,
+    required this.mkDose,
+    required this.doseUnit,
+    required this.concPerMl,
+    required this.concUnit,
+    required this.route,
+    this.maxDoseCap,
+    this.clinicalNote,
+  });
+}
+
+class _SelectedRsiEntry {
+  final _RsiDrugOption option;
+
+  const _SelectedRsiEntry({required this.option});
+}
+
+class _MinimalSectionCard extends StatelessWidget {
+  final String title;
+  final Color accent;
+  final Widget child;
+
+  const _MinimalSectionCard({
+    required this.title,
+    required this.accent,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                      letterSpacing: 0.3,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
