@@ -43,6 +43,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   final _licenseCtrl = TextEditingController(text: '145966');
   final _admittingDrCtrl = TextEditingController();
 
+  final _prevLabsCtrl = TextEditingController();
+  final _refusalNoteCtrl = TextEditingController();
   final _customLabCtrl = TextEditingController();
   final _customRedSignCtrl = TextEditingController();
   final _coMgmtCtrl = TextEditingController();
@@ -69,6 +71,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   final _ventFio2Ctrl = TextEditingController(text: '50');
 
   bool _forIntubation = false;
+  final Set<String> _selectedRefusalTypes = {};
+  bool _isComatoseOrMinor = false;
+
   List<CustomMedication> _medBank = [];
   String? _currentSavedPatientId;
 
@@ -77,6 +82,13 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     'Transfer',
     'Discharge',
     'HAMA',
+  ];
+
+  final List<String> _refusalOptions = [
+    'HAMA',
+    'DNR',
+    'DNI',
+    'Treatment Refusal',
   ];
 
   final List<String> _individualRedSigns = [
@@ -125,6 +137,46 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   bool get _isFemaleFromAgeSex {
     final lower = _ageSexCtrl.text.trim().toLowerCase();
     return RegExp(r'(?:^|[\s/,])f(?:emale)?(?:$|[\s/,])').hasMatch(lower);
+  }
+
+  bool _detectMinorOrComatose() {
+    final ageMatch = RegExp(r'^(\d+)').firstMatch(_ageSexCtrl.text.trim());
+    if (ageMatch != null) {
+      final age = int.tryParse(ageMatch.group(1)!) ?? 18;
+      final lowerAge = _ageSexCtrl.text.toLowerCase();
+      if (lowerAge.contains('mo') ||
+          lowerAge.contains('day') ||
+          lowerAge.contains('wk') ||
+          age < 18) {
+        return true;
+      }
+    }
+    final neuro =
+        (widget.orderSet?.primarySurvey['disability'] ?? '').toLowerCase();
+    if (neuro.contains('comatose') ||
+        neuro.contains('unresponsive') ||
+        neuro.contains('gcs 3')) {
+      return true;
+    }
+    return false;
+  }
+
+  String _buildRefusalStatement() {
+    if (_selectedRefusalTypes.isEmpty) return '';
+    final subject =
+        _isComatoseOrMinor ? "Patient's family/relatives" : 'Patient';
+    final tags = _selectedRefusalTypes.join(' / ');
+    return '[$tags] $subject declined treatment after risks and benefits were explained. Verbalized understanding and maintained refusal. Watcher notified, education reinforced and questions addressed.';
+  }
+
+  void _refreshRefusalNoteAndSync() {
+    final generated = _buildRefusalStatement();
+    _refusalNoteCtrl.text = generated;
+    if (widget.orderSet == null) return;
+    final updated = widget.orderSet!.copyWith();
+    updated.secondarySurvey['refusal_types'] = _selectedRefusalTypes.join(',');
+    updated.secondarySurvey['refusal_note'] = generated;
+    widget.onOrderUpdated(updated);
   }
 
   double? _computeIdealBodyWeightKg({double? heightCm, bool? isFemale}) {
@@ -194,6 +246,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     _doctorNameCtrl.dispose();
     _licenseCtrl.dispose();
     _admittingDrCtrl.dispose();
+    _prevLabsCtrl.dispose();
+    _refusalNoteCtrl.dispose();
     _customLabCtrl.dispose();
     _customRedSignCtrl.dispose();
     _coMgmtCtrl.dispose();
@@ -402,6 +456,30 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       _dispositionCtrl.text = 'Admit';
     }
 
+    _prevLabsCtrl.text = (o?.secondarySurvey['previous_labs'] ?? '').trim();
+
+    _selectedRefusalTypes.clear();
+    final savedRefusalTypes = (o?.secondarySurvey['refusal_types'] ?? '')
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty);
+    _selectedRefusalTypes.addAll(savedRefusalTypes);
+    if (_dispositionCtrl.text.trim().toUpperCase() == 'HAMA' &&
+        !_selectedRefusalTypes.contains('HAMA')) {
+      _selectedRefusalTypes.add('HAMA');
+    }
+
+    final savedRefusalNote = (o?.secondarySurvey['refusal_note'] ?? '').trim();
+    _isComatoseOrMinor =
+        savedRefusalNote.contains("family/relatives") || _detectMinorOrComatose();
+    if (savedRefusalNote.isNotEmpty) {
+      _refusalNoteCtrl.text = savedRefusalNote;
+    } else if (_selectedRefusalTypes.isNotEmpty) {
+      _refusalNoteCtrl.text = _buildRefusalStatement();
+    } else {
+      _refusalNoteCtrl.clear();
+    }
+
     final hasRsi = (o?.statMedications ?? []).any(_isRsiLine);
     final hasPostIntub = (o?.maintenanceMedications ?? [])
             .any(_isPostIntubationLine) ||
@@ -419,14 +497,27 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   void _syncHeaderAdmissionFields() {
     if (widget.orderSet == null) return;
     final updated = widget.orderSet!.copyWith();
+    final disp = _dispositionCtrl.text.trim();
     updated.admission['room'] = _roomCtrl.text.trim();
-    updated.admission['disposition'] = _dispositionCtrl.text.trim();
+    updated.admission['disposition'] = disp;
     if (_heightCtrl.text.trim().isNotEmpty) {
       updated.admission['height_cm'] = _heightCtrl.text.trim();
     }
     if (_admittingDrCtrl.text.trim().isNotEmpty) {
       updated.admission['service'] = _admittingDrCtrl.text.trim();
     }
+
+    if (disp.toUpperCase() == 'HAMA' &&
+        !_selectedRefusalTypes.contains('HAMA')) {
+      _selectedRefusalTypes.add('HAMA');
+      _isComatoseOrMinor = _isComatoseOrMinor || _detectMinorOrComatose();
+      final generated = _buildRefusalStatement();
+      _refusalNoteCtrl.text = generated;
+      updated.secondarySurvey['refusal_types'] =
+          _selectedRefusalTypes.join(',');
+      updated.secondarySurvey['refusal_note'] = generated;
+    }
+
     widget.onOrderUpdated(updated);
   }
 
@@ -491,6 +582,10 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     final syncedOrder = widget.orderSet!.copyWith();
     syncedOrder.admission['room'] = _roomCtrl.text.trim();
     syncedOrder.admission['disposition'] = _dispositionCtrl.text.trim();
+    syncedOrder.secondarySurvey['previous_labs'] = _prevLabsCtrl.text.trim();
+    syncedOrder.secondarySurvey['refusal_types'] =
+        _selectedRefusalTypes.join(',');
+    syncedOrder.secondarySurvey['refusal_note'] = _refusalNoteCtrl.text.trim();
     if (_heightCtrl.text.trim().isNotEmpty) {
       syncedOrder.admission['height_cm'] = _heightCtrl.text.trim();
     }
@@ -1461,6 +1556,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     );
     updated.admission['room'] = _roomCtrl.text.trim();
     updated.admission['disposition'] = _dispositionCtrl.text.trim();
+    updated.secondarySurvey['previous_labs'] = _prevLabsCtrl.text.trim();
+    updated.secondarySurvey['refusal_types'] = _selectedRefusalTypes.join(',');
+    updated.secondarySurvey['refusal_note'] = _refusalNoteCtrl.text.trim();
     if (_heightCtrl.text.trim().isNotEmpty) {
       updated.admission['height_cm'] = _heightCtrl.text.trim();
     }
@@ -1480,6 +1578,10 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     );
     syncedOrder.admission['room'] = _roomCtrl.text.trim();
     syncedOrder.admission['disposition'] = _dispositionCtrl.text.trim();
+    syncedOrder.secondarySurvey['previous_labs'] = _prevLabsCtrl.text.trim();
+    syncedOrder.secondarySurvey['refusal_types'] =
+        _selectedRefusalTypes.join(',');
+    syncedOrder.secondarySurvey['refusal_note'] = _refusalNoteCtrl.text.trim();
     if (_heightCtrl.text.trim().isNotEmpty) {
       syncedOrder.admission['height_cm'] = _heightCtrl.text.trim();
     }
@@ -2021,6 +2123,12 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
         .where((e) => !_isPostIntubationLine(e.value))
         .toList();
 
+    final rawSymptoms = (o.secondarySurvey['symptoms'] ?? '').trim();
+    final displaySymptoms =
+        rawSymptoms.toLowerCase().startsWith('built from local standing template')
+            ? ''
+            : rawSymptoms;
+
     return Column(
       children: [
         Container(
@@ -2112,6 +2220,12 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                       onChanged: (_) {
                         setState(() {
                           _recalculateVentVtFromHeight();
+                          if (_detectMinorOrComatose() &&
+                              !_isComatoseOrMinor &&
+                              _selectedRefusalTypes.isNotEmpty) {
+                            _isComatoseOrMinor = true;
+                            _refreshRefusalNoteAndSync();
+                          }
                         });
                       },
                       decoration: const InputDecoration(
@@ -2243,6 +2357,12 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                       synced.admission['room'] = _roomCtrl.text.trim();
                       synced.admission['disposition'] =
                           _dispositionCtrl.text.trim();
+                      synced.secondarySurvey['previous_labs'] =
+                          _prevLabsCtrl.text.trim();
+                      synced.secondarySurvey['refusal_types'] =
+                          _selectedRefusalTypes.join(',');
+                      synced.secondarySurvey['refusal_note'] =
+                          _refusalNoteCtrl.text.trim();
                       if (_heightCtrl.text.trim().isNotEmpty) {
                         synced.admission['height_cm'] = _heightCtrl.text.trim();
                       }
@@ -2429,23 +2549,17 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                 ),
               ),
               _MinimalSectionCard(
-                title: 'PRIMARY & SECONDARY SURVEY (PROGRESS NOTE)',
+                title: 'PROGRESS NOTES / ASSESSMENT',
                 accent: o.isEmergency
                     ? ClinicalColors.emergencyRed
                     : ClinicalColors.normalGreen,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Working Impression: ${o.workingImpression}',
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                    if (o.coManagement.trim().isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text('Co-Management: ${o.coManagement}',
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w600)),
-                      ),
-                    const SizedBox(height: 4),
+                    const Text('1. Primary Survey (ABCDE):',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 12)),
+                    const SizedBox(height: 2),
                     Text('A (Airway): ${o.primarySurvey['airway'] ?? ''}'),
                     Text(
                         'B (Breathing): ${o.primarySurvey['breathing'] ?? ''}'),
@@ -2455,8 +2569,109 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                         'D (Disability): ${o.primarySurvey['disability'] ?? ''}'),
                     Text('E (Exposure): ${o.primarySurvey['exposure'] ?? ''}'),
                     const Divider(height: 14),
+                    const Text('2. Secondary Survey (SAMPLE History):',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 12)),
+                    const SizedBox(height: 2),
                     Text(
-                      'SAMPLE: S: ${o.secondarySurvey['symptoms'] ?? ''} | A: ${o.secondarySurvey['allergies'] ?? ''} | M: ${o.secondarySurvey['medications'] ?? ''} | P: ${o.secondarySurvey['past_history'] ?? ''}',
+                      'S: $displaySymptoms | A: ${o.secondarySurvey['allergies'] ?? 'NKDA'} | M: ${o.secondarySurvey['medications'] ?? ''} | P: ${o.secondarySurvey['past_history'] ?? ''} | L: ${o.secondarySurvey['last_meal'] ?? ''} | E: ${o.secondarySurvey['events'] ?? ''}',
+                    ),
+                    const Divider(height: 14),
+                    const Text('3. Previous Laboratories and Imaging:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 12)),
+                    const SizedBox(height: 4),
+                    TextField(
+                      controller: _prevLabsCtrl,
+                      maxLines: 2,
+                      onChanged: (_) => _syncOrderFields(),
+                      decoration: const InputDecoration(
+                        hintText:
+                            'Enter previous laboratories and imaging results (or leave blank if none)...',
+                        isDense: true,
+                      ),
+                    ),
+                    const Divider(height: 14),
+                    Text('4. Diagnosis: ${o.workingImpression}',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (o.coManagement.trim().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text('Co-Management: ${o.coManagement}',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600)),
+                      ),
+                    const Divider(height: 14),
+                    const Text(
+                      '5. Refusal / Medicolegal Documentation (HAMA, DNR, DNI, Treatment Refusal):',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                          color: ClinicalColors.emergencyRed),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: _refusalOptions.map((opt) {
+                        final selected = _selectedRefusalTypes.contains(opt);
+                        return FilterChip(
+                          label: Text(opt,
+                              style: const TextStyle(
+                                  fontSize: 11.5, fontWeight: FontWeight.w600)),
+                          selected: selected,
+                          checkmarkColor: ClinicalColors.emergencyRed,
+                          selectedColor:
+                              ClinicalColors.emergencyRed.withOpacity(0.14),
+                          onSelected: (val) {
+                            setState(() {
+                              if (val) {
+                                _selectedRefusalTypes.add(opt);
+                                if (_detectMinorOrComatose()) {
+                                  _isComatoseOrMinor = true;
+                                }
+                              } else {
+                                _selectedRefusalTypes.remove(opt);
+                              }
+                              _refreshRefusalNoteAndSync();
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    if (_selectedRefusalTypes.isNotEmpty) ...[
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        activeColor: ClinicalColors.emergencyRed,
+                        value: _isComatoseOrMinor,
+                        onChanged: (val) {
+                          setState(() {
+                            _isComatoseOrMinor = val ?? false;
+                            _refreshRefusalNoteAndSync();
+                          });
+                        },
+                        title: const Text(
+                          "Patient is comatose or minor (<18 yrs) — document as Patient's family/relatives",
+                          style: TextStyle(
+                              fontSize: 11.5, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      TextField(
+                        controller: _refusalNoteCtrl,
+                        maxLines: 3,
+                        onChanged: (_) => _syncOrderFields(),
+                        decoration: const InputDecoration(
+                          labelText: 'Refusal Documentation in Progress Note',
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Text(
+                      '6. Physician: ${_doctorNameCtrl.text.trim()} (PRC Lic. No. ${_licenseCtrl.text.trim()})',
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ],
                 ),
@@ -2719,266 +2934,4 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             fontWeight: FontWeight.w700,
                             fontSize: 12.5,
                             color: ClinicalColors.normalGreen)),
-                    ...o.ivFluids.asMap().entries.map((entry) => Row(
-                          children: [
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 3),
-                                child: Text('• ${w(entry.value)}'),
-                              ),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.close, size: 15),
-                              onPressed: () {
-                                final updated = o.copyWith();
-                                updated.ivFluids.removeAt(entry.key);
-                                widget.onOrderUpdated(updated);
-                              },
-                            ),
-                          ],
-                        )),
-                    ...generalMaintEntries.map((entry) => Row(
-                          children: [
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 3),
-                                child: Text('• ${w(entry.value)}'),
-                              ),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.close, size: 15),
-                              onPressed: () {
-                                final updated = o.copyWith();
-                                updated.maintenanceMedications
-                                    .removeAt(entry.key);
-                                widget.onOrderUpdated(updated);
-                              },
-                            ),
-                          ],
-                        )),
-                  ],
-                ),
-              ),
-              _MinimalSectionCard(
-                title: 'SPECIAL ORDERS & REASSESSMENT',
-                accent: ClinicalColors.inkPrimary,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _specialOrderFreeCtrl,
-                            maxLines: 3,
-                            decoration: const InputDecoration(
-                              hintText: 'Type special orders...',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: _addSpecialOrderLine,
-                          child: const Text('+ Add'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ...generalSpecialEntries.map((entry) => ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text('• ${w(entry.value)}',
-                              style: const TextStyle(fontSize: 13)),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.close, size: 16),
-                            onPressed: () {
-                              final updated = o.copyWith();
-                              updated.specialOrders.removeAt(entry.key);
-                              widget.onOrderUpdated(updated);
-                            },
-                          ),
-                        )),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _reassessmentCtrl,
-                      maxLines: 2,
-                      onChanged: (_) => _syncOrderFields(),
-                      decoration: const InputDecoration(
-                        labelText: 'Reassessment / Repeat Vitals',
-                        isDense: true,
-                      ),
-                    ),
-                    const Divider(height: 12),
-                    Text('WOF: ${o.wof}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: ClinicalColors.emergencyRed)),
-                  ],
-                ),
-              ),
-              _MinimalSectionCard(
-                title: 'CO-MANAGEMENT & ATTENDING PHYSICIAN NOTIFICATION',
-                accent: ClinicalColors.normalGreen,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: _coMgmtCtrl,
-                      onChanged: (_) => _syncOrderFields(),
-                      decoration: const InputDecoration(
-                        labelText:
-                            'Co-management (Physician name, then service)',
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      activeColor: ClinicalColors.normalGreen,
-                      value: o.attendingInformedChecked,
-                      onChanged: (val) =>
-                          _syncOrderFields(checked: val ?? false),
-                      title: const Text(
-                        'Attending Physician Dr. (Name) informed at (Time)',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 13),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: TextField(
-                            controller: _informedDrCtrl,
-                            onChanged: (_) => _syncOrderFields(),
-                            decoration: const InputDecoration(
-                              labelText: 'Dr. (Name)',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 2,
-                          child: TextField(
-                            controller: _informedTimeCtrl,
-                            onChanged: (_) => _syncOrderFields(),
-                            decoration: InputDecoration(
-                              labelText: 'At (Time)',
-                              isDense: true,
-                              suffixIcon: IconButton(
-                                tooltip: 'Stamp Current Time',
-                                icon: const Icon(Icons.access_time, size: 18),
-                                onPressed: () {
-                                  _informedTimeCtrl.text =
-                                      DateFormat('HH:mm').format(DateTime.now());
-                                  _syncOrderFields();
-                                },
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _RsiDrugOption {
-  final String id;
-  final String phase;
-  final String chipLabel;
-  final String drugName;
-  final double mkDose;
-  final String doseUnit;
-  final double concPerMl;
-  final String concUnit;
-  final String route;
-  final double? maxDoseCap;
-  final String? clinicalNote;
-
-  const _RsiDrugOption({
-    required this.id,
-    required this.phase,
-    required this.chipLabel,
-    required this.drugName,
-    required this.mkDose,
-    required this.doseUnit,
-    required this.concPerMl,
-    required this.concUnit,
-    required this.route,
-    this.maxDoseCap,
-    this.clinicalNote,
-  });
-}
-
-class _SelectedRsiEntry {
-  final _RsiDrugOption option;
-
-  const _SelectedRsiEntry({required this.option});
-}
-
-class _MinimalSectionCard extends StatelessWidget {
-  final String title;
-  final Color accent;
-  final Widget child;
-
-  const _MinimalSectionCard({
-    required this.title,
-    required this.accent,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 4,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                      letterSpacing: 0.3,
-                      color: accent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
+                    ...o.ivFluids.asMap().entries.map((
