@@ -67,6 +67,14 @@ class PdfPreviewScreen extends StatelessWidget {
     return value % 1 == 0 ? value.toInt().toString() : value.toString();
   }
 
+  String _cleanSymptomsText(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.toLowerCase().startsWith('built from local standing template')) {
+      return '';
+    }
+    return trimmed;
+  }
+
   Future<Uint8List> _buildPdf(PdfPageFormat format) async {
     final doc = pw.Document();
 
@@ -113,6 +121,11 @@ class PdfPreviewScreen extends StatelessWidget {
     final egfrDisplay = egfrMlMin != null && egfrMlMin! > 0
         ? '${_cleanNumber(egfrMlMin!)} mL/min'
         : '';
+
+    final symptomsClean =
+        _cleanSymptomsText(orderSet.secondarySurvey['symptoms'] ?? '');
+    final prevLabsText =
+        (orderSet.secondarySurvey['previous_labs'] ?? '').trim();
 
     pw.Widget sectionHeader(String text) {
       return pw.Padding(
@@ -298,7 +311,8 @@ class PdfPreviewScreen extends StatelessWidget {
                       ),
                     ),
 
-                    // Column 2: Clinical Assessment & Progress Notes
+                    // Column 2: Progress Notes / Assessment
+                    // Order: 1. Primary Survey | 2. Secondary Survey (SAMPLE) | 3. Previous Labs & Imaging | 4. Diagnosis | 5. Physician & Lic. No.
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Column(
@@ -313,16 +327,11 @@ class PdfPreviewScreen extends StatelessWidget {
                             ),
                             bulletLine(orderSet.highRiskRedSigns.join(', '),
                                 bold: true),
-                            pw.SizedBox(height: 4),
+                            pw.SizedBox(height: 3),
                           ],
-                          sectionHeader('WORKING IMPRESSION:'),
-                          bulletLine(
-                            orderSet.workingImpression.trim().isEmpty
-                                ? '________________________'
-                                : orderSet.workingImpression.trim(),
-                            bold: true,
-                          ),
-                          sectionHeader('PRIMARY SURVEY (ABCDE):'),
+
+                          // 1. Primary Survey
+                          sectionHeader('1. PRIMARY SURVEY (ABCDE):'),
                           bulletLine(
                               'A: ${orderSet.primarySurvey["airway"] ?? ""}'),
                           bulletLine(
@@ -333,12 +342,11 @@ class PdfPreviewScreen extends StatelessWidget {
                               'D: ${orderSet.primarySurvey["disability"] ?? ""}'),
                           bulletLine(
                               'E: ${orderSet.primarySurvey["exposure"] ?? ""}'),
-                          sectionHeader('SECONDARY SURVEY (SAMPLE):'),
-                          if ((orderSet.secondarySurvey['symptoms'] ?? '')
-                              .trim()
-                              .isNotEmpty)
-                            bulletLine(
-                                'S: ${orderSet.secondarySurvey["symptoms"]}'),
+
+                          // 2. Secondary Survey (SAMPLE History)
+                          sectionHeader('2. SECONDARY SURVEY (SAMPLE HISTORY):'),
+                          if (symptomsClean.isNotEmpty)
+                            bulletLine('S: $symptomsClean'),
                           bulletLine(
                               'A: ${(orderSet.secondarySurvey["allergies"] ?? "").trim().isEmpty ? "NKDA" : orderSet.secondarySurvey["allergies"]}'),
                           if ((orderSet.secondarySurvey['medications'] ?? '')
@@ -361,10 +369,45 @@ class PdfPreviewScreen extends StatelessWidget {
                               .isNotEmpty)
                             bulletLine(
                                 'E: ${orderSet.secondarySurvey["events"]}'),
+
+                          // 3. Previous Laboratories and Imaging
+                          sectionHeader(
+                              '3. PREVIOUS LABORATORIES & IMAGING:'),
+                          bulletLine(
+                            prevLabsText.isEmpty
+                                ? 'None / Pending'
+                                : prevLabsText,
+                          ),
+
+                          // 4. Diagnosis
+                          sectionHeader('4. DIAGNOSIS:'),
+                          bulletLine(
+                            orderSet.workingImpression.trim().isEmpty
+                                ? '________________________'
+                                : orderSet.workingImpression.trim(),
+                            bold: true,
+                          ),
+
                           if (orderSet.reassessmentNote.trim().isNotEmpty) ...[
                             sectionHeader('REASSESSMENT:'),
                             bulletLine(orderSet.reassessmentNote.trim()),
                           ],
+
+                          // 5. Name of Physician and Lic. Number
+                          pw.SizedBox(height: 14),
+                          pw.Text(
+                            doctorName.trim().isEmpty
+                                ? '____________________________'
+                                : doctorName.trim().toUpperCase(),
+                            style: pw.TextStyle(
+                              fontSize: 8.5,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                          ),
+                          pw.Text(
+                            'PRC Lic. No.: ${licenseNo.trim().isEmpty ? "________" : licenseNo.trim()}',
+                            style: const pw.TextStyle(fontSize: 8),
+                          ),
                         ],
                       ),
                     ),
