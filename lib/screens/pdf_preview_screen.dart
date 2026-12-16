@@ -15,6 +15,7 @@ class PdfPreviewScreen extends StatelessWidget {
   final double? egfrMlMin;
   final String dateTimeStr;
   final String doctorName;
+  final String specialty;
   final String licenseNo;
   final String attendingEmPhysician;
   final DoctorOrderSet orderSet;
@@ -29,6 +30,7 @@ class PdfPreviewScreen extends StatelessWidget {
     this.egfrMlMin,
     required this.dateTimeStr,
     required this.doctorName,
+    this.specialty = 'Emergency Medicine',
     required this.licenseNo,
     required this.attendingEmPhysician,
     required this.orderSet,
@@ -86,6 +88,11 @@ class PdfPreviewScreen extends StatelessWidget {
     final roomText = room.trim().isEmpty
         ? (orderSet.admission['room'] ?? '').trim()
         : room.trim();
+
+    final resolvedSpecialty =
+        (orderSet.admission['doctor_specialty'] ?? '').trim().isNotEmpty
+            ? orderSet.admission['doctor_specialty']!.trim()
+            : specialty.trim();
 
     final rsiMeds = orderSet.statMedications
         .where(_isRsiLine)
@@ -161,6 +168,43 @@ class PdfPreviewScreen extends StatelessWidget {
                   fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
                 ),
               ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    pw.Widget physicianSignatureBlock({pw.Alignment alignment = pw.Alignment.centerLeft}) {
+      final displayDoc = doctorName.trim().isEmpty
+          ? '____________________________'
+          : doctorName.trim().toUpperCase();
+      final displaySpec = resolvedSpecialty.isEmpty
+          ? 'Emergency Medicine'
+          : resolvedSpecialty;
+      final displayLic =
+          licenseNo.trim().isEmpty ? '________' : licenseNo.trim();
+
+      return pw.Align(
+        alignment: alignment,
+        child: pw.Column(
+          crossAxisAlignment: alignment == pw.Alignment.centerRight
+              ? pw.CrossAxisAlignment.center
+              : pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              displayDoc,
+              style: pw.TextStyle(
+                fontSize: 8.5,
+                fontWeight: pw.FontWeight.bold,
+              ),
+            ),
+            pw.Text(
+              displaySpec,
+              style: const pw.TextStyle(fontSize: 8),
+            ),
+            pw.Text(
+              'PRC License No. $displayLic',
+              style: const pw.TextStyle(fontSize: 8),
             ),
           ],
         ),
@@ -312,7 +356,6 @@ class PdfPreviewScreen extends StatelessWidget {
                     ),
 
                     // Column 2: Progress Notes / Assessment
-                    // Order: 1. Primary Survey | 2. Secondary Survey (SAMPLE) | 3. Previous Labs & Imaging | 4. Diagnosis | 5. Physician & Lic. No.
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Column(
@@ -393,21 +436,10 @@ class PdfPreviewScreen extends StatelessWidget {
                             bulletLine(orderSet.reassessmentNote.trim()),
                           ],
 
-                          // 5. Name of Physician and Lic. Number
+                          // 5. Name of Physician, Specialty & Lic. Number
                           pw.SizedBox(height: 14),
-                          pw.Text(
-                            doctorName.trim().isEmpty
-                                ? '____________________________'
-                                : doctorName.trim().toUpperCase(),
-                            style: pw.TextStyle(
-                              fontSize: 8.5,
-                              fontWeight: pw.FontWeight.bold,
-                            ),
-                          ),
-                          pw.Text(
-                            'PRC Lic. No.: ${licenseNo.trim().isEmpty ? "________" : licenseNo.trim()}',
-                            style: const pw.TextStyle(fontSize: 8),
-                          ),
+                          physicianSignatureBlock(
+                              alignment: pw.Alignment.centerLeft),
                         ],
                       ),
                     ),
@@ -519,28 +551,10 @@ class PdfPreviewScreen extends StatelessWidget {
                             ),
                           ],
 
+                          // Physician Name, Specialty & License Number
                           pw.SizedBox(height: 16),
-                          pw.Align(
-                            alignment: pw.Alignment.centerRight,
-                            child: pw.Column(
-                              crossAxisAlignment: pw.CrossAxisAlignment.center,
-                              children: [
-                                pw.Text(
-                                  doctorName.trim().isEmpty
-                                      ? '______________________________'
-                                      : doctorName.trim().toUpperCase(),
-                                  style: pw.TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: pw.FontWeight.bold,
-                                  ),
-                                ),
-                                pw.Text(
-                                  'Ordering Physician • PRC License No. ${licenseNo.trim().isEmpty ? "________" : licenseNo.trim()}',
-                                  style: const pw.TextStyle(fontSize: 8),
-                                ),
-                              ],
-                            ),
-                          ),
+                          physicianSignatureBlock(
+                              alignment: pw.Alignment.centerRight),
                         ],
                       ),
                     ),
