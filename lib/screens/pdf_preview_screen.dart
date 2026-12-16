@@ -106,8 +106,9 @@ class PdfPreviewScreen extends StatelessWidget {
         .map(_resolveWeight)
         .toList();
 
-    final wtDisplay =
-        weightKg != null && weightKg! > 0 ? '${_cleanNumber(weightKg!)} kg' : '____ kg';
+    final wtDisplay = weightKg != null && weightKg! > 0
+        ? '${_cleanNumber(weightKg!)} kg'
+        : '____ kg';
     final htDisplay = heightText.isNotEmpty ? '$heightText cm' : '____ cm';
     final egfrDisplay = egfrMlMin != null && egfrMlMin! > 0
         ? '${_cleanNumber(egfrMlMin!)} mL/min'
@@ -115,11 +116,11 @@ class PdfPreviewScreen extends StatelessWidget {
 
     pw.Widget sectionHeader(String text) {
       return pw.Padding(
-        padding: const pw.EdgeInsets.only(top: 6, bottom: 2),
+        padding: const pw.EdgeInsets.only(top: 5, bottom: 2),
         child: pw.Text(
           text,
           style: pw.TextStyle(
-            fontSize: 9.5,
+            fontSize: 8.5,
             fontWeight: pw.FontWeight.bold,
           ),
         ),
@@ -128,14 +129,14 @@ class PdfPreviewScreen extends StatelessWidget {
 
     pw.Widget bulletLine(String text, {bool bold = false}) {
       return pw.Padding(
-        padding: const pw.EdgeInsets.only(left: 6, bottom: 2),
+        padding: const pw.EdgeInsets.only(left: 4, bottom: 2),
         child: pw.Row(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
             pw.Text(
               '- ',
               style: pw.TextStyle(
-                fontSize: 9,
+                fontSize: 8.5,
                 fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
               ),
             ),
@@ -143,7 +144,7 @@ class PdfPreviewScreen extends StatelessWidget {
               child: pw.Text(
                 text,
                 style: pw.TextStyle(
-                  fontSize: 9,
+                  fontSize: 8.5,
                   fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
                 ),
               ),
@@ -156,10 +157,10 @@ class PdfPreviewScreen extends StatelessWidget {
     doc.addPage(
       pw.MultiPage(
         pageFormat: format,
-        margin: const pw.EdgeInsets.all(24),
+        margin: const pw.EdgeInsets.all(20),
         build: (pw.Context context) {
           return [
-            // Top Header Box
+            // Top Patient Header Box
             pw.Container(
               decoration: pw.BoxDecoration(
                 border: pw.Border.all(width: 1.2),
@@ -248,12 +249,13 @@ class PdfPreviewScreen extends StatelessWidget {
               ),
             ),
 
-            // Two-column Doctor's Order Table
+            // Three-Column Hospital Chart Table: DATE & TIME | PROGRESS NOTES / ASSESSMENT | DOCTORS ORDERS
             pw.Table(
               border: pw.TableBorder.all(width: 1),
               columnWidths: const {
-                0: pw.FixedColumnWidth(92),
-                1: pw.FlexColumnWidth(1),
+                0: pw.FixedColumnWidth(72),
+                1: pw.FlexColumnWidth(2),
+                2: pw.FlexColumnWidth(3),
               },
               children: [
                 pw.TableRow(
@@ -262,78 +264,120 @@ class PdfPreviewScreen extends StatelessWidget {
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Text(
-                        'DATE / TIME',
+                        'DATE &\nTIME',
                         style: pw.TextStyle(
-                            fontSize: 9, fontWeight: pw.FontWeight.bold),
+                            fontSize: 8.5, fontWeight: pw.FontWeight.bold),
                       ),
                     ),
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Text(
-                        'PROGRESS NOTES & DOCTORS ORDERS',
+                        'PROGRESS NOTES / ASSESSMENT',
                         style: pw.TextStyle(
-                            fontSize: 9, fontWeight: pw.FontWeight.bold),
+                            fontSize: 8.5, fontWeight: pw.FontWeight.bold),
+                      ),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.all(6),
+                      child: pw.Text(
+                        'DOCTORS ORDERS',
+                        style: pw.TextStyle(
+                            fontSize: 8.5, fontWeight: pw.FontWeight.bold),
                       ),
                     ),
                   ],
                 ),
                 pw.TableRow(
                   children: [
+                    // Column 1: Date & Time
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Text(
                         dateTimeStr,
-                        style: const pw.TextStyle(fontSize: 8.5),
+                        style: const pw.TextStyle(fontSize: 8),
                       ),
                     ),
+
+                    // Column 2: Clinical Assessment & Progress Notes
                     pw.Padding(
-                      padding: const pw.EdgeInsets.all(8),
+                      padding: const pw.EdgeInsets.all(6),
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
                           if (orderSet.highRiskRedSigns.isNotEmpty) ...[
                             pw.Text(
-                              'HIGH-RISK RED SIGNS: ${orderSet.highRiskRedSigns.join(", ")}',
+                              'HIGH-RISK RED SIGNS:',
                               style: pw.TextStyle(
-                                fontSize: 9,
-                                fontWeight: pw.FontWeight.bold,
-                              ),
+                                  fontSize: 8.5,
+                                  fontWeight: pw.FontWeight.bold),
                             ),
+                            bulletLine(orderSet.highRiskRedSigns.join(', '),
+                                bold: true),
                             pw.SizedBox(height: 4),
                           ],
-
-                          // Primary & Secondary Survey Summary
-                          sectionHeader('CLINICAL ASSESSMENT & IMPRESSION:'),
-                          if (orderSet.workingImpression.trim().isNotEmpty)
-                            bulletLine(
-                              'Working Impression: ${orderSet.workingImpression.trim()}',
-                              bold: true,
-                            ),
+                          sectionHeader('WORKING IMPRESSION:'),
                           bulletLine(
-                              'Airway: ${orderSet.primarySurvey["airway"] ?? ""}'),
+                            orderSet.workingImpression.trim().isEmpty
+                                ? '________________________'
+                                : orderSet.workingImpression.trim(),
+                            bold: true,
+                          ),
+                          sectionHeader('PRIMARY SURVEY (ABCDE):'),
                           bulletLine(
-                              'Breathing: ${orderSet.primarySurvey["breathing"] ?? ""}'),
+                              'A: ${orderSet.primarySurvey["airway"] ?? ""}'),
                           bulletLine(
-                              'Circulation: ${orderSet.primarySurvey["circulation"] ?? ""}'),
+                              'B: ${orderSet.primarySurvey["breathing"] ?? ""}'),
                           bulletLine(
-                              'Disability: ${orderSet.primarySurvey["disability"] ?? ""}'),
+                              'C: ${orderSet.primarySurvey["circulation"] ?? ""}'),
                           bulletLine(
-                              'Exposure: ${orderSet.primarySurvey["exposure"] ?? ""}'),
+                              'D: ${orderSet.primarySurvey["disability"] ?? ""}'),
+                          bulletLine(
+                              'E: ${orderSet.primarySurvey["exposure"] ?? ""}'),
+                          sectionHeader('SECONDARY SURVEY (SAMPLE):'),
                           if ((orderSet.secondarySurvey['symptoms'] ?? '')
-                                  .trim()
-                                  .isNotEmpty ||
-                              (orderSet.secondarySurvey['allergies'] ?? '')
-                                  .trim()
-                                  .isNotEmpty)
+                              .trim()
+                              .isNotEmpty)
                             bulletLine(
-                              'SAMPLE: S: ${orderSet.secondarySurvey["symptoms"] ?? ""} | A: ${orderSet.secondarySurvey["allergies"] ?? "NKDA"} | M: ${orderSet.secondarySurvey["medications"] ?? ""} | P: ${orderSet.secondarySurvey["past_history"] ?? ""}',
-                            ),
-
-                          // Admission, Diet, Activity, O2 & Monitoring
-                          sectionHeader('ADMISSION & NURSING CARE:'),
+                                'S: ${orderSet.secondarySurvey["symptoms"]}'),
                           bulletLine(
-                              orderSet.admission['consent'] ??
-                                  'Please secure consent for admission and care.'),
+                              'A: ${(orderSet.secondarySurvey["allergies"] ?? "").trim().isEmpty ? "NKDA" : orderSet.secondarySurvey["allergies"]}'),
+                          if ((orderSet.secondarySurvey['medications'] ?? '')
+                              .trim()
+                              .isNotEmpty)
+                            bulletLine(
+                                'M: ${orderSet.secondarySurvey["medications"]}'),
+                          if ((orderSet.secondarySurvey['past_history'] ?? '')
+                              .trim()
+                              .isNotEmpty)
+                            bulletLine(
+                                'P: ${orderSet.secondarySurvey["past_history"]}'),
+                          if ((orderSet.secondarySurvey['last_meal'] ?? '')
+                              .trim()
+                              .isNotEmpty)
+                            bulletLine(
+                                'L: ${orderSet.secondarySurvey["last_meal"]}'),
+                          if ((orderSet.secondarySurvey['events'] ?? '')
+                              .trim()
+                              .isNotEmpty)
+                            bulletLine(
+                                'E: ${orderSet.secondarySurvey["events"]}'),
+                          if (orderSet.reassessmentNote.trim().isNotEmpty) ...[
+                            sectionHeader('REASSESSMENT:'),
+                            bulletLine(orderSet.reassessmentNote.trim()),
+                          ],
+                        ],
+                      ),
+                    ),
+
+                    // Column 3: Doctor's Orders
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.all(6),
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          sectionHeader('ADMISSION & NURSING CARE:'),
+                          bulletLine(orderSet.admission['consent'] ??
+                              'Please secure consent for admission and care.'),
                           if (attendingEmPhysician.trim().isNotEmpty)
                             bulletLine(
                               'Admitting Physician / Service: ${attendingEmPhysician.trim()}',
@@ -358,7 +402,7 @@ class PdfPreviewScreen extends StatelessWidget {
                               .trim()
                               .isNotEmpty)
                             bulletLine(
-                              'O2 / Respiratory Support: ${orderSet.nursing["o2_support"]}',
+                              'O2 / Respiratory: ${orderSet.nursing["o2_support"]}',
                               bold: true,
                             ),
                           if ((orderSet.nursing['vitals'] ?? '')
@@ -367,34 +411,29 @@ class PdfPreviewScreen extends StatelessWidget {
                             bulletLine(
                                 'Monitoring & I&O: ${orderSet.nursing["vitals"]}'),
 
-                          // Labs & Imaging
                           if (orderSet.labsSelected.isNotEmpty) ...[
                             sectionHeader('LABORATORY & IMAGING:'),
                             bulletLine(orderSet.labsSelected.join(', ')),
                           ],
 
-                          // Separated RSI Medications Block
                           if (rsiMeds.isNotEmpty) ...[
                             sectionHeader(
                                 'RAPID SEQUENCE INTUBATION (RSI) MEDICATIONS:'),
                             ...rsiMeds.map((m) => bulletLine(m, bold: true)),
                           ],
 
-                          // General STAT Medications
                           if (generalStatMeds.isNotEmpty) ...[
                             sectionHeader('STAT MEDICATIONS:'),
                             ...generalStatMeds
                                 .map((m) => bulletLine(m, bold: true)),
                           ],
 
-                          // IV Fluids
                           if (orderSet.ivFluids.isNotEmpty) ...[
                             sectionHeader('IV FLUIDS:'),
                             ...orderSet.ivFluids
                                 .map((iv) => bulletLine(_resolveWeight(iv))),
                           ],
 
-                          // Separated Post-Intubation Orders Block
                           if (postIntubCare.isNotEmpty ||
                               postIntubMeds.isNotEmpty) ...[
                             sectionHeader('POST-INTUBATION ORDERS:'),
@@ -403,38 +442,32 @@ class PdfPreviewScreen extends StatelessWidget {
                                 .map((m) => bulletLine(m, bold: true)),
                           ],
 
-                          // Maintenance / PRN Medications
                           if (generalMaintMeds.isNotEmpty) ...[
                             sectionHeader('MAINTENANCE / PRN MEDICATIONS:'),
                             ...generalMaintMeds.map((m) => bulletLine(m)),
                           ],
 
-                          // Special Orders & Reassessment
-                          if (generalSpecialOrders.isNotEmpty ||
-                              orderSet.reassessmentNote.trim().isNotEmpty) ...[
+                          if (generalSpecialOrders.isNotEmpty) ...[
                             sectionHeader('SPECIAL ORDERS:'),
                             ...generalSpecialOrders.map((s) => bulletLine(s)),
-                            if (orderSet.reassessmentNote.trim().isNotEmpty)
-                              bulletLine(
-                                  'Reassessment: ${orderSet.reassessmentNote.trim()}'),
                           ],
 
-                          // Watch Out For (WOF) & Referrals
                           if (orderSet.wof.trim().isNotEmpty) ...[
                             sectionHeader('WATCH OUT FOR (WOF):'),
                             bulletLine(orderSet.wof.trim(), bold: true),
                           ],
+
                           if (orderSet.referrals.trim().isNotEmpty) ...[
                             sectionHeader('REFERRALS:'),
                             bulletLine(orderSet.referrals.trim()),
                           ],
 
-                          // Co-Management & Attending Notification
                           if (orderSet.coManagement.trim().isNotEmpty) ...[
                             sectionHeader('CO-MANAGEMENT:'),
                             bulletLine(orderSet.coManagement.trim(),
                                 bold: true),
                           ],
+
                           if (orderSet.attendingInformedChecked) ...[
                             pw.SizedBox(height: 4),
                             bulletLine(
@@ -443,8 +476,7 @@ class PdfPreviewScreen extends StatelessWidget {
                             ),
                           ],
 
-                          // Physician Signature Block
-                          pw.SizedBox(height: 18),
+                          pw.SizedBox(height: 16),
                           pw.Align(
                             alignment: pw.Alignment.centerRight,
                             child: pw.Column(
@@ -455,13 +487,13 @@ class PdfPreviewScreen extends StatelessWidget {
                                       ? '______________________________'
                                       : doctorName.trim().toUpperCase(),
                                   style: pw.TextStyle(
-                                    fontSize: 9.5,
+                                    fontSize: 9,
                                     fontWeight: pw.FontWeight.bold,
                                   ),
                                 ),
                                 pw.Text(
                                   'Ordering Physician • PRC License No. ${licenseNo.trim().isEmpty ? "________" : licenseNo.trim()}',
-                                  style: const pw.TextStyle(fontSize: 8.5),
+                                  style: const pw.TextStyle(fontSize: 8),
                                 ),
                               ],
                             ),
