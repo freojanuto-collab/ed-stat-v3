@@ -146,7 +146,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     final subject =
         _isComatoseOrMinor ? "Patient's family/relatives" : 'Patient';
     final tags = _selectedRefusalTypes.join(' / ');
-    return '[$tags] $subject declined treatment after risks and benefits were explained. Verbalized understanding and maintained refusal. Watcher notified, education reinforced and questions addressed.';
+    return '[$tags] \$subject declined treatment after risks and benefits were explained. Verbalized understanding and maintained refusal. Watcher notified, education reinforced and questions addressed.';
   }
 
   void _refreshRefusalNoteAndSync() {
@@ -176,7 +176,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
   void _recalculateVentVtFromHeight() {
     if (_ventMode == 'AC/PC' || _ventMode == 'PSV') return;
-    _ventTvPinspCtrl.text = '${_computeTargetVtMl(mlPerKg: _ventMlPerKg)} mL';
+    _ventTvPinspCtrl.text = '\${_computeTargetVtMl(mlPerKg: _ventMlPerKg)} mL';
     final currentO2 = widget.orderSet?.nursing['o2_support'] ?? '';
     if (currentO2.toLowerCase().startsWith('mechanical ventilator')) {
       _syncRespiratorySettings('Mechanical Ventilator');
@@ -271,7 +271,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   String _formatMedDisplayTitle(CustomMedication med) {
     final g = med.genericName.trim();
     final b = med.brandName.trim();
-    return b.isEmpty ? g : '$g ($b)';
+    return b.isEmpty ? g : '\$g (\$b)';
   }
 
   String _formatMedSubtitle(CustomMedication med) {
@@ -280,14 +280,14 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
         med.doseUnit == 'g/dose' ||
         med.doseUnit == 'units/dose';
     final doseText = isFlat
-        ? '$cleanVal ${med.doseUnit.replaceAll('/dose', '')}'
-        : '$cleanVal ${med.doseUnit}';
+        ? '\$cleanVal \${med.doseUnit.replaceAll('/dose', '')}'
+        : '\$cleanVal \${med.doseUnit}';
     final dur = med.route.toLowerCase().contains('infusion')
-        ? ' • ${_extractInfusionDuration(med)}'
+        ? ' • \${_extractInfusionDuration(med)}'
         : '';
     final freq =
-        med.frequency.trim().isEmpty ? '' : ' • ${med.frequency.trim()}';
-    return '$doseText • ${med.route}$dur$freq';
+        med.frequency.trim().isEmpty ? '' : ' • \${med.frequency.trim()}';
+    return '\$doseText • \${med.route}\$dur\$freq';
   }
 
   double _computeCcPerHr({
@@ -316,7 +316,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     final isInfusion = routeLower.contains('infusion');
     final massUnit = _baseMassUnit(med.doseUnit);
     final freqPart =
-        med.frequency.trim().isEmpty ? '' : ' ${med.frequency.trim()}';
+        med.frequency.trim().isEmpty ? '' : ' \${med.frequency.trim()}';
     final wt = overrideWeight ?? _weightKg;
 
     if (isBolusInfusion) {
@@ -329,8 +329,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       final bolusStr =
           _cleanNumber(double.parse(finalBolus.toStringAsFixed(1)));
       final capNote =
-          exceeded ? ' [capped at Max ${_cleanNumber(cap)} $massUnit]' : '';
-      final bolusLine = '$name: $bolusStr $massUnit IV Push bolus$capNote';
+          exceeded ? ' [capped at Max \${_cleanNumber(cap)} \$massUnit]' : '';
+      final bolusLine = '\$name: \$bolusStr \$massUnit IV Push bolus\$capNote';
 
       final infRate =
           double.tryParse(_getMedMetaTag(med, 'inf_rate:')) ?? 0.0;
@@ -362,16 +362,16 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       final infValStr =
           _cleanNumber(double.parse(finalInf.toStringAsFixed(1)));
       final bagLabel = (bagAmt > 0 && bagMl > 0)
-          ? ' (${_cleanNumber(bagAmt)} $infMassUnit + ${_cleanNumber(bagMl)}cc ${bagDil.isEmpty ? "D5W" : bagDil})'
+          ? ' (\${_cleanNumber(bagAmt)} \$infMassUnit + \${_cleanNumber(bagMl)}cc \${bagDil.isEmpty ? "D5W" : bagDil})'
           : '';
       final ccLabel =
-          ccPerHr > 0 ? ' (${ccPerHr.toStringAsFixed(1)} cc/hr)' : '';
+          ccPerHr > 0 ? ' (\${ccPerHr.toStringAsFixed(1)} cc/hr)' : '';
       final maxLabel = infMax > 0
-          ? ' [Max ${_cleanNumber(infMax)} ${infMaxUnit.isEmpty ? "$infMassUnit/hr" : infMaxUnit}]'
+          ? ' [Max \${_cleanNumber(infMax)} \${infMaxUnit.isEmpty ? "\$infMassUnit/hr" : infMaxUnit}]'
           : '';
       return [
         bolusLine,
-        '$name Drip$bagLabel: Start at $infValStr $outUnit$ccLabel continuous IV infusion$maxLabel for ${_extractInfusionDuration(med)}',
+        '\$name Drip\$bagLabel: Start at \$infValStr \$outUnit\$ccLabel continuous IV infusion\$maxLabel for \${_extractInfusionDuration(med)}',
       ];
     }
 
@@ -398,16 +398,16 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
       final valStr = _cleanNumber(double.parse(finalRate.toStringAsFixed(2)));
       final bagLabel = (bagAmt > 0 && bagMl > 0)
-          ? ' (${_cleanNumber(bagAmt)} ${massUnit == "units" ? "units" : "mg"} + ${_cleanNumber(bagMl)}cc ${bagDil.isEmpty ? "D5W" : bagDil})'
+          ? ' (\${_cleanNumber(bagAmt)} \${massUnit == "units" ? "units" : "mg"} + \${_cleanNumber(bagMl)}cc \${bagDil.isEmpty ? "D5W" : bagDil})'
           : '';
       final ccLabel =
-          ccPerHr > 0 ? ' (${ccPerHr.toStringAsFixed(1)} cc/hr)' : '';
+          ccPerHr > 0 ? ' (\${ccPerHr.toStringAsFixed(1)} cc/hr)' : '';
       final maxTag = _getMedMetaTag(med, 'maxunit:');
       final maxLabel = capVal > 0
-          ? ' [Max ${_cleanNumber(capVal)} ${maxTag.isEmpty ? outUnit : maxTag}]'
+          ? ' [Max \${_cleanNumber(capVal)} \${maxTag.isEmpty ? outUnit : maxTag}]'
           : '';
       return [
-        '$name$bagLabel: Start at $valStr $outUnit$ccLabel IV infusion$maxLabel — ${_extractInfusionDuration(med)}'
+        '\$name\$bagLabel: Start at \$valStr \$outUnit\$ccLabel IV infusion\$maxLabel — \${_extractInfusionDuration(med)}'
             .replaceAll(RegExp(r'\s+'), ' ')
             .trim()
       ];
@@ -419,7 +419,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
         unitLower == 'units/dose';
     String doseSegment;
     if (isFlat) {
-      doseSegment = '$cleanVal ${unitLower == 'g/dose' ? 'g' : massUnit}';
+      doseSegment = '\$cleanVal \${unitLower == 'g/dose' ? 'g' : massUnit}';
     } else if (wt != null &&
         wt > 0 &&
         (unitLower == 'mg/kg/dose' ||
@@ -430,31 +430,31 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
         totalVal = med.maxDailyMg;
       }
       final volStr = med.stockMg > 0
-          ? ' (${((totalVal / med.stockMg) * med.stockMl).toStringAsFixed(1)} mL)'
+          ? ' (\${((totalVal / med.stockMg) * med.stockMl).toStringAsFixed(1)} mL)'
           : '';
       doseSegment =
-          '${_cleanNumber(double.parse(totalVal.toStringAsFixed(1)))} $massUnit$volStr ($cleanVal ${med.doseUnit})';
+          '\${_cleanNumber(double.parse(totalVal.toStringAsFixed(1)))} \$massUnit\$volStr (\$cleanVal \${med.doseUnit})';
     } else if (wt != null && wt > 0 && unitLower == 'mg/kg/day') {
       final div = med.dividesPerDay > 0 ? med.dividesPerDay : 1;
       final perDoseMg = (med.doseValue * wt) / div;
       final volStr = med.stockMg > 0
-          ? ' (${((perDoseMg / med.stockMg) * med.stockMl).toStringAsFixed(1)} mL)'
+          ? ' (\${((perDoseMg / med.stockMg) * med.stockMl).toStringAsFixed(1)} mL)'
           : '';
       doseSegment =
-          '${_cleanNumber(double.parse(perDoseMg.toStringAsFixed(1)))} mg$volStr ($cleanVal mg/kg/day)';
+          '\${_cleanNumber(double.parse(perDoseMg.toStringAsFixed(1)))} mg\$volStr (\$cleanVal mg/kg/day)';
     } else {
-      doseSegment = '$cleanVal ${med.doseUnit}';
+      doseSegment = '\$cleanVal \${med.doseUnit}';
     }
 
     if (isInfusion) {
       return [
-        '$name: $doseSegment IV as an infusion to run for ${_extractInfusionDuration(med)}$freqPart'
+        '\$name: \$doseSegment IV as an infusion to run for \${_extractInfusionDuration(med)}\$freqPart'
             .replaceAll(RegExp(r'\s+'), ' ')
             .trim()
       ];
     }
     return [
-      '$name: $doseSegment ${med.route.trim()}$freqPart'
+      '\$name: \$doseSegment \${med.route.trim()}\$freqPart'
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim()
     ];
@@ -467,7 +467,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     final dedup = <CustomMedication>[];
     for (final m in bank) {
       final key =
-          '${m.genericName.trim().toLowerCase()}|${m.brandName.trim().toLowerCase()}|${m.doseValue}|${m.doseUnit.trim().toLowerCase()}|${m.route.trim().toLowerCase()}|${m.frequency.trim().toLowerCase()}';
+          '\${m.genericName.trim().toLowerCase()}|\${m.brandName.trim().toLowerCase()}|\${m.doseValue}|\${m.doseUnit.trim().toLowerCase()}|\${m.route.trim().toLowerCase()}|\${m.frequency.trim().toLowerCase()}';
       if (seen.add(key)) dedup.add(m);
     }
     setState(() => _medBank = dedup);
@@ -670,7 +670,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     ));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('Saved Doctors Order for $pName'),
+      content: Text('Saved Doctors Order for \$pName'),
       backgroundColor: ClinicalColors.normalGreen,
     ));
   }
@@ -714,22 +714,22 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   }
 
   String _composeCpapOrder() =>
-      'CPAP (PEEP ${_cpapPeepCtrl.text.trim().isEmpty ? "5" : _cpapPeepCtrl.text.trim()} cmH2O, FiO2 ${_cpapFio2Ctrl.text.trim().isEmpty ? "40" : _cpapFio2Ctrl.text.trim()}%)';
+      'CPAP (PEEP \${_cpapPeepCtrl.text.trim().isEmpty ? "5" : _cpapPeepCtrl.text.trim()} cmH2O, FiO2 \${_cpapFio2Ctrl.text.trim().isEmpty ? "40" : _cpapFio2Ctrl.text.trim()}%)';
 
   String _composeBipapOrder() {
     final rate = _bipapRateCtrl.text.trim();
-    return 'BiPAP (IPAP ${_bipapIpapCtrl.text.trim().isEmpty ? "12" : _bipapIpapCtrl.text.trim()} / EPAP ${_bipapEpapCtrl.text.trim().isEmpty ? "5" : _bipapEpapCtrl.text.trim()} cmH2O, FiO2 ${_bipapFio2Ctrl.text.trim().isEmpty ? "50" : _bipapFio2Ctrl.text.trim()}%${rate.isEmpty ? "" : ", Backup RR $rate bpm"})';
+    return 'BiPAP (IPAP \${_bipapIpapCtrl.text.trim().isEmpty ? "12" : _bipapIpapCtrl.text.trim()} / EPAP \${_bipapEpapCtrl.text.trim().isEmpty ? "5" : _bipapEpapCtrl.text.trim()} cmH2O, FiO2 \${_bipapFio2Ctrl.text.trim().isEmpty ? "50" : _bipapFio2Ctrl.text.trim()}%\${rate.isEmpty ? "" : ", Backup RR \$rate bpm"})';
   }
 
   String _composeMechVentOrder() {
     final ibw = _computeIdealBodyWeightKg();
     final ibwTag = ibw != null
-        ? ' [IBW ${ibw.toStringAsFixed(1)} kg @ ${_cleanNumber(_ventMlPerKg)} mL/kg]'
+        ? ' [IBW \${ibw.toStringAsFixed(1)} kg @ \${_cleanNumber(_ventMlPerKg)} mL/kg]'
         : '';
     final tvOrP = _ventTvPinspCtrl.text.trim().isEmpty
-        ? '${_computeTargetVtMl(mlPerKg: _ventMlPerKg)} mL'
+        ? '\${_computeTargetVtMl(mlPerKg: _ventMlPerKg)} mL'
         : _ventTvPinspCtrl.text.trim();
-    return 'Mechanical Ventilator ($_ventMode, TV/Pinsp $tvOrP$ibwTag, RR ${_ventRrCtrl.text.trim().isEmpty ? "14" : _ventRrCtrl.text.trim()} bpm, PEEP ${_ventPeepCtrl.text.trim().isEmpty ? "5" : _ventPeepCtrl.text.trim()} cmH2O, FiO2 ${_ventFio2Ctrl.text.trim().isEmpty ? "50" : _ventFio2Ctrl.text.trim()}%)';
+    return 'Mechanical Ventilator (\$_ventMode, TV/Pinsp \$tvOrP\$ibwTag, RR \${_ventRrCtrl.text.trim().isEmpty ? "14" : _ventRrCtrl.text.trim()} bpm, PEEP \${_ventPeepCtrl.text.trim().isEmpty ? "5" : _ventPeepCtrl.text.trim()} cmH2O, FiO2 \${_ventFio2Ctrl.text.trim().isEmpty ? "50" : _ventFio2Ctrl.text.trim()}%)';
   }
 
   void _selectO2Checkbox(String item) {
@@ -827,10 +827,10 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       final vol =
           opt.concPerMl > 0 ? (total / opt.concPerMl).toStringAsFixed(1) : '';
       final volSeg = vol.isNotEmpty
-          ? ' [$vol mL of ${_cleanNumber(opt.concPerMl)} ${opt.concUnit}]'
+          ? ' [\$vol mL of \${_cleanNumber(opt.concPerMl)} \${opt.concUnit}]'
           : '';
-      final noteSeg = opt.clinicalNote != null ? ' (${opt.clinicalNote})' : '';
-      return 'RSI: [${opt.phase}] ${opt.drugName} $totalStr $unitShort (${_cleanNumber(opt.mkDose)} ${opt.doseUnit}) ${opt.route}$volSeg$noteSeg';
+      final noteSeg = opt.clinicalNote != null ? ' (\${opt.clinicalNote})' : '';
+      return 'RSI: [\${opt.phase}] \${opt.drugName} \$totalStr \$unitShort (\${_cleanNumber(opt.mkDose)} \${opt.doseUnit}) \${opt.route}\$volSeg\$noteSeg';
     }
 
     final applied = await showDialog<bool>(
@@ -949,8 +949,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     const SizedBox(height: 6),
                     Text(
                       ibw != null
-                          ? 'Weight: ${_cleanNumber(actualWt)} kg • IBW: ${ibw.toStringAsFixed(1)} kg • Target Vt = ${calcModalVt()} mL'
-                          : 'Weight: ${_cleanNumber(actualWt)} kg • Enter Height (cm) for IBW Vt',
+                          ? 'Weight: \${_cleanNumber(actualWt)} kg • IBW: \${ibw.toStringAsFixed(1)} kg • Target Vt = \${calcModalVt()} mL'
+                          : 'Weight: \${_cleanNumber(actualWt)} kg • Enter Height (cm) for IBW Vt',
                       style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
@@ -974,7 +974,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             children: [
                               Expanded(
                                   child: Text(
-                                      '• ${_stripOrderTag(formatRsiLine(opt, actualWt))}',
+                                      '• \${_stripOrderTag(formatRsiLine(opt, actualWt))}',
                                       style: const TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w600))),
@@ -1030,7 +1030,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                         ...[6.0, 7.0, 8.0].map((f) => Padding(
                               padding: const EdgeInsets.only(right: 6),
                               child: ChoiceChip(
-                                label: Text('${f.toInt()} mL/kg',
+                                label: Text('\${f.toInt()} mL/kg',
                                     style: const TextStyle(fontSize: 11)),
                                 selected: modalMlPerKg == f,
                                 onSelected: (_) => setDialogState(() {
@@ -1114,7 +1114,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                           children: [
                             Expanded(
                                 child: Text(
-                                    '• ${_buildFormattedMedOrderLines(med, overrideWeight: actualWt).join(" | ")}',
+                                    '• \${_buildFormattedMedOrderLines(med, overrideWeight: actualWt).join(" | ")}',
                                     style: const TextStyle(fontSize: 11.5))),
                             IconButton(
                                 visualDensity: VisualDensity.compact,
@@ -1164,10 +1164,10 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     }
 
     final ibwTag = ibw != null
-        ? ' [IBW ${ibw.toStringAsFixed(1)} kg @ ${_cleanNumber(modalMlPerKg)} mL/kg]'
+        ? ' [IBW \${ibw.toStringAsFixed(1)} kg @ \${_cleanNumber(modalMlPerKg)} mL/kg]'
         : '';
     updated.nursing['o2_support'] =
-        'Intubation -> Mechanical Ventilator ($intubVentMode, Vt ${intubVtCtrl.text.trim()} mL$ibwTag, RR ${intubRrCtrl.text.trim()}/min, FiO2 ${intubFio2Ctrl.text.trim()}%, PEEP ${intubPeepCtrl.text.trim()} cmH2O, target SpO2 92-96%)';
+        'Intubation -> Mechanical Ventilator (\$intubVentMode, Vt \${intubVtCtrl.text.trim()} mL\$ibwTag, RR \${intubRrCtrl.text.trim()}/min, FiO2 \${intubFio2Ctrl.text.trim()}%, PEEP \${intubPeepCtrl.text.trim()} cmH2O, target SpO2 92-96%)';
     updated.nursing['vitals'] =
         'Continuous ECG, SpO2, Waveform ETCO2; VS & Neuro (GCS, pupils) q15m x 1h, q30m x 2h, then q1h once stable; Strict Hourly I&O';
 
@@ -1175,15 +1175,15 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     for (final med in selectedPostMeds) {
       for (final line in _buildFormattedMedOrderLines(med,
           overrideWeight: actualWt)) {
-        updated.maintenanceMedications.add('POST-INTUB: $line');
+        updated.maintenanceMedications.add('POST-INTUB: \$line');
       }
     }
 
     updated.specialOrders.removeWhere(_isPostIntubationLine);
     updated.specialOrders.addAll([
       'POST-INTUB: PRE-INTUBATION: Secure written informed consent for intubation & ICU care (or document life-saving rationale); pre-oxygenate with 100% O2 via NRBM/BVM x 3-5 mins; sniffing position / 30 deg HOB.',
-      'POST-INTUB: ETT PLACEMENT: Insert ETT size ${ettSizeCtrl.text.trim()} mm, inflate cuff, secure at ${ettDepthCtrl.text.trim()} cm at lips/incisors; confirm via waveform/colorimetric ETCO2, bilateral breath sounds & absent epigastric sounds.',
-      if (tubeChoice != 'None') 'POST-INTUB: Insert $tubeChoice post-intubation.',
+      'POST-INTUB: ETT PLACEMENT: Insert ETT size \${ettSizeCtrl.text.trim()} mm, inflate cuff, secure at \${ettDepthCtrl.text.trim()} cm at lips/incisors; confirm via waveform/colorimetric ETCO2, bilateral breath sounds & absent epigastric sounds.',
+      if (tubeChoice != 'None') 'POST-INTUB: Insert \$tubeChoice post-intubation.',
       'POST-INTUB: VENT & AIRWAY CARE: Check ETT cuff pressure q8h (maintain 20-30 cmH2O), suction ETT PRN aseptically, chlorhexidine oral care, DVT & pressure ulcer prophylaxis.',
     ]);
 
@@ -1205,7 +1205,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       _forIntubation = true;
       _ventMode = intubVentMode;
       _ventMlPerKg = modalMlPerKg;
-      _ventTvPinspCtrl.text = '${intubVtCtrl.text.trim()} mL';
+      _ventTvPinspCtrl.text = '\${intubVtCtrl.text.trim()} mL';
       _ventRrCtrl.text = intubRrCtrl.text.trim();
       _ventPeepCtrl.text = intubPeepCtrl.text.trim();
       _ventFio2Ctrl.text = intubFio2Ctrl.text.trim();
@@ -1402,7 +1402,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
             Row(children: [
               Text(
                   ibw != null
-                      ? 'IBW: ${ibw.toStringAsFixed(1)} kg • Vt:'
+                      ? 'IBW: \${ibw.toStringAsFixed(1)} kg • Vt:'
                       : 'Target Vt:',
                   style: const TextStyle(
                       fontSize: 11.5, fontWeight: FontWeight.w600)),
@@ -1411,7 +1411,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     padding: const EdgeInsets.only(right: 4),
                     child: ChoiceChip(
                       visualDensity: VisualDensity.compact,
-                      label: Text('${f.toInt()} mL/kg',
+                      label: Text('\${f.toInt()} mL/kg',
                           style: const TextStyle(fontSize: 10.5)),
                       selected: _ventMlPerKg == f,
                       onSelected: (_) => setState(() {
@@ -1484,7 +1484,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
             ]),
           ],
           const SizedBox(height: 4),
-          Text('Order line: $currentO2',
+          Text('Order line: \$currentO2',
               style:
                   const TextStyle(fontSize: 11.5, fontStyle: FontStyle.italic)),
         ],
@@ -1515,7 +1515,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(children: [
-          Text('Select from Medication Bank (${_medBank.length} drugs):',
+          Text('Select from Medication Bank (\${_medBank.length} drugs):',
               style:
                   const TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5)),
           const SizedBox(width: 4),
@@ -1612,7 +1612,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     child: Padding(
                         padding: const EdgeInsets.only(top: 3),
                         child: Text(
-                            '• ${w(stripTag ? _stripOrderTag(e.value) : e.value)}',
+                            '• \${w(stripTag ? _stripOrderTag(e.value) : e.value)}',
                             style: TextStyle(
                                 fontWeight: bold
                                     ? FontWeight.w600
@@ -1906,7 +1906,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             .map((al) => Padding(
                                   padding: const EdgeInsets.only(bottom: 6),
                                   child: Text(
-                                      '[${al.category}] ${al.title}: ${al.detail} ${al.suggestedAdjustment}',
+                                      '[\${al.category}] \${al.title}: \${al.detail} \${al.suggestedAdjustment}',
                                       style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
@@ -1926,7 +1926,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                           .map((cat) => Padding(
                                 padding: const EdgeInsets.only(right: 6),
                                 child: ChoiceChip(
-                                  label: Text('Triage: $cat',
+                                  label: Text('Triage: \$cat',
                                       style: const TextStyle(fontSize: 11.5)),
                                   selected: o.triageCategory == cat,
                                   onSelected: (_) => widget.onOrderUpdated(
@@ -1981,20 +1981,20 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     const Text('1. Primary Survey (ABCDE):',
                         style: TextStyle(
                             fontWeight: FontWeight.w700, fontSize: 12)),
-                    Text('A (Airway): ${o.primarySurvey['airway'] ?? ''}'),
+                    Text('A (Airway): \${o.primarySurvey['airway'] ?? ''}'),
                     Text(
-                        'B (Breathing): ${o.primarySurvey['breathing'] ?? ''}'),
+                        'B (Breathing): \${o.primarySurvey['breathing'] ?? ''}'),
                     Text(
-                        'C (Circulation): ${o.primarySurvey['circulation'] ?? ''}'),
+                        'C (Circulation): \${o.primarySurvey['circulation'] ?? ''}'),
                     Text(
-                        'D (Disability): ${o.primarySurvey['disability'] ?? ''}'),
-                    Text('E (Exposure): ${o.primarySurvey['exposure'] ?? ''}'),
+                        'D (Disability): \${o.primarySurvey['disability'] ?? ''}'),
+                    Text('E (Exposure): \${o.primarySurvey['exposure'] ?? ''}'),
                     const Divider(height: 14),
                     const Text('2. Secondary Survey (SAMPLE History):',
                         style: TextStyle(
                             fontWeight: FontWeight.w700, fontSize: 12)),
                     Text(
-                        'S: $displaySymptoms | A: ${o.secondarySurvey['allergies'] ?? 'NKDA'} | M: ${o.secondarySurvey['medications'] ?? ''} | P: ${o.secondarySurvey['past_history'] ?? ''} | L: ${o.secondarySurvey['last_meal'] ?? ''} | E: ${o.secondarySurvey['events'] ?? ''}'),
+                        'S: \$displaySymptoms | A: \${o.secondarySurvey['allergies'] ?? 'NKDA'} | M: \${o.secondarySurvey['medications'] ?? ''} | P: \${o.secondarySurvey['past_history'] ?? ''} | L: \${o.secondarySurvey['last_meal'] ?? ''} | E: \${o.secondarySurvey['events'] ?? ''}'),
                     const Divider(height: 14),
                     const Text('3. Previous Laboratories and Imaging:',
                         style: TextStyle(
@@ -2010,10 +2010,10 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                           isDense: true),
                     ),
                     const Divider(height: 14),
-                    Text('4. Diagnosis: ${o.workingImpression}',
+                    Text('4. Diagnosis: \${o.workingImpression}',
                         style: const TextStyle(fontWeight: FontWeight.w700)),
                     if (o.coManagement.trim().isNotEmpty)
-                      Text('Co-Management: ${o.coManagement}',
+                      Text('Co-Management: \${o.coManagement}',
                           style: const TextStyle(fontWeight: FontWeight.w600)),
                     const Divider(height: 14),
                     const Text(
@@ -2076,7 +2076,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     ],
                     const SizedBox(height: 6),
                     Text(
-                        '6. Physician: ${_doctorNameCtrl.text.trim()} (PRC Lic. No. ${_licenseCtrl.text.trim()})',
+                        '6. Physician: \${_doctorNameCtrl.text.trim()} (PRC Lic. No. \${_licenseCtrl.text.trim()})',
                         style: const TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w600)),
                   ],
@@ -2277,8 +2277,4 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     const SizedBox(height: 8),
                     _buildOrderLineList(generalSpecialEntries, w, (idx) {
                       final u = o.copyWith();
-                      u.specialOrders.removeAt(idx);
-                      widget.onOrderUpdated(u);
-                    }),
-                    const SizedBox(height: 8),
-                    T
+                      u.specialOrders.re
