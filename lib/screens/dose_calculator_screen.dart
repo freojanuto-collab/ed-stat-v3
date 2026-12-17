@@ -34,15 +34,18 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
   static const List<String> _doseUnits = [
     'mg/dose',
     'g/dose',
+    'mcg/dose',
     'mg/kg/day',
     'mg/kg/dose',
+    'mcg/kg',
     'units/dose',
     'units/kg',
-    'mcg/kg',
-    'units/kg/hr',
-    'units/hr',
-    'mg/hr',
+    'mcg/min',
     'mcg/kg/min',
+    'mcg/hr',
+    'mg/hr',
+    'units/hr',
+    'units/kg/hr',
   ];
 
   static const List<String> _maxDoseUnits = [
@@ -50,24 +53,32 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     'mg/dose',
     'mg/kg/day',
     'mg/kg/dose',
+    'mcg/min',
+    'mcg/kg/min',
+    'mcg/hr',
+    'mcg/dose',
+    'mcg/day',
+    'mg/hr',
     'units/dose',
     'units/day',
     'units/hr',
-    'mg/hr',
   ];
 
   static const List<String> _infusionRateUnits = [
     'units/kg/hr',
     'units/hr',
     'mg/hr',
-    'mcg/kg/min',
     'mcg/min',
+    'mcg/kg/min',
+    'mcg/hr',
   ];
 
   static const List<String> _infusionMaxUnits = [
     'units/hr',
     'mg/hr',
     'mcg/min',
+    'mcg/kg/min',
+    'mcg/hr',
     'units/day',
   ];
 
@@ -113,6 +124,11 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     return route.trim().toLowerCase().contains('infusion');
   }
 
+  bool _isRateUnit(String unitStr) {
+    final lower = unitStr.trim().toLowerCase();
+    return lower.endsWith('/min') || lower.endsWith('/hr');
+  }
+
   String _getMetaTag(CustomMedication med, String prefix) {
     for (final segment in med.notes.split('|')) {
       final s = segment.trim();
@@ -132,6 +148,10 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     final val = _getMetaTag(med, 'maxunit:');
     if (_maxDoseUnits.contains(val)) return val;
     if (med.doseUnit.startsWith('units')) return 'units/dose';
+    if (med.doseUnit == 'mcg/min') return 'mcg/min';
+    if (med.doseUnit == 'mcg/kg/min') return 'mcg/kg/min';
+    if (med.doseUnit == 'mcg/hr') return 'mcg/hr';
+    if (med.doseUnit == 'mg/hr') return 'mg/hr';
     return 'mg/day';
   }
 
@@ -237,6 +257,28 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     return 'mg';
   }
 
+  /// Computes cc/hr from bag concentration (bagAmt in mg or units, bagMl in mL).
+  double _computeDripCcPerHr({
+    required double effectiveRate,
+    required String rateUnit,
+    required double bagAmt,
+    required double bagMl,
+  }) {
+    if (bagAmt <= 0 || bagMl <= 0 || effectiveRate <= 0) return 0.0;
+    final lower = rateUnit.toLowerCase();
+    // Convert rate to amount per hour
+    double amtPerHr = effectiveRate;
+    if (lower.endsWith('/min')) {
+      amtPerHr *= 60.0;
+    }
+    // Convert bag amount to match rate mass unit (if rate is mcg and bagAmt is <= 500 mg)
+    double bagAmtInRateUnit = bagAmt;
+    if (lower.startsWith('mcg') && bagAmt <= 500) {
+      bagAmtInRateUnit = bagAmt * 1000.0; // mg -> mcg
+    }
+    return (amtPerHr / bagAmtInRateUnit) * bagMl;
+  }
+
   /// Resolves the effective daily cap from maxDailyMg + maxDoseUnit.
   double _resolveEffectiveMaxDaily(CustomMedication med, String maxUnit) {
     final rawMax = med.maxDailyMg;
@@ -245,6 +287,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
 
     switch (maxUnit) {
       case 'mg/dose':
+      case 'mcg/dose':
       case 'units/dose':
         return rawMax * div;
       case 'mg/kg/day':
@@ -252,9 +295,13 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       case 'mg/kg/dose':
         return _weightKg > 0 ? (rawMax * _weightKg) * div : rawMax * div;
       case 'mg/day':
+      case 'mcg/day':
       case 'units/day':
-      case 'units/hr':
+      case 'mcg/min':
+      case 'mcg/kg/min':
+      case 'mcg/hr':
       case 'mg/hr':
+      case 'units/hr':
       default:
         return rawMax;
     }
@@ -264,12 +311,13 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       CustomMedication med, String displayName) {
     final isBolusInfusion = _isBolusAndInfusionRoute(med.route);
     final isInfusion = _isInfusionRoute(med.route);
+    final isRate = _isRateUnit(med.doseUnit);
     final duration = _extractInfusionDuration(med);
     final maxUnit = _extractMaxDoseUnit(med);
     final massUnit = _baseMassUnit(med.doseUnit);
     final div = med.dividesPerDay > 0 ? med.dividesPerDay : 1;
 
-    // 1. Handle Dual Bolus + Maintenance Infusion (e.g., Unfractionated Heparin)
+    // 1. Dual Bolus + Maintenance Infusion (e.g., Unfractionated Heparin)
     if (isBolusInfusion) {
       final isBolusPerKg = med.doseUnit.toLowerCase().contains('/kg');
       final rawBolus = isBolusPerKg
@@ -289,35 +337,52 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       final bolusOrderLine =
           '$displayName: $bolusValStr $massUnit IV Push bolus$bolusCapNote';
 
-      // Maintenance infusion leg
       final infRate = _extractInfusionRate(med);
       final infUnit = _extractInfusionRateUnit(med);
       final infMax = _extractInfusionMax(med);
       final infMaxUnit = _extractInfusionMaxUnit(med);
       final infMassUnit = _baseMassUnit(infUnit);
       final isInfPerKg = infUnit.toLowerCase().contains('/kg');
-      final isInfPerMin = infUnit.toLowerCase().endsWith('/min');
 
-      double rawInfPerHr = isInfPerKg
-          ? (_weightKg > 0 ? infRate * _weightKg : 0.0)
-          : infRate;
-      if (isInfPerMin) {
-        rawInfPerHr *= 60.0;
+      if (infRate <= 0) {
+        return _ComputedMedResult(
+          singleDoseValue: finalBolus,
+          massUnit: massUnit,
+          volumeMlPerDose: bolusVolMl,
+          exceedsMax: bolusExceeded,
+          maxUnit: maxUnit,
+          isInfusion: true,
+          isBolusInfusion: true,
+          infusionDuration: duration,
+          customHeadline: 'Bolus: $bolusValStr $massUnit IVP',
+          formattedOrderLine: bolusOrderLine,
+        );
       }
 
-      final infExceeded = infMax > 0 && rawInfPerHr > infMax;
-      final finalInfPerHr = infExceeded ? infMax : rawInfPerHr;
+      final double rawInf = isInfPerKg
+          ? (_weightKg > 0 ? infRate * _weightKg : 0.0)
+          : infRate;
+      final infExceeded = infMax > 0 && rawInf > infMax;
+      final finalInf = infExceeded ? infMax : rawInf;
+      final outRateUnit = isInfPerKg
+          ? infUnit.replaceFirst(RegExp(r'/kg', caseSensitive: false), '')
+          : infUnit;
 
       final bagAmt = _extractBagAmount(med);
       final bagMl = _extractBagVolumeMl(med);
       final bagDil = _extractBagDiluent(med);
-      final double ccPerHr =
-          (bagAmt > 0 && bagMl > 0) ? (finalInfPerHr / bagAmt) * bagMl : 0.0;
+      final double ccPerHr = _computeDripCcPerHr(
+        effectiveRate: finalInf,
+        rateUnit: outRateUnit,
+        bagAmt: bagAmt,
+        bagMl: bagMl,
+      );
 
       final infValStr =
-          _cleanNumber(double.parse(finalInfPerHr.toStringAsFixed(1)));
+          _cleanNumber(double.parse(finalInf.toStringAsFixed(1)));
+      final bagUnitLabel = infMassUnit == 'units' ? 'units' : 'mg';
       final bagLabel = (bagAmt > 0 && bagMl > 0)
-          ? ' (${_cleanNumber(bagAmt)} $infMassUnit + ${_cleanNumber(bagMl)}cc $bagDil)'
+          ? ' (${_cleanNumber(bagAmt)} $bagUnitLabel + ${_cleanNumber(bagMl)}cc $bagDil)'
           : '';
       final ccLabel =
           ccPerHr > 0 ? ' (${ccPerHr.toStringAsFixed(1)} cc/hr)' : '';
@@ -325,17 +390,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
           ? ' [Max ${_cleanNumber(infMax)} $infMaxUnit]'
           : '';
 
-      final infOrderLine = infRate > 0
-          ? '$displayName Drip$bagLabel: Start at $infValStr $infMassUnit/hr$ccLabel continuous IV infusion$infMaxLabel for $duration'
-          : '';
-
-      final combinedOrderLines = infOrderLine.isNotEmpty
-          ? '$bolusOrderLine\n$infOrderLine'
-          : bolusOrderLine;
-
-      final summaryHeadline = infRate > 0
-          ? 'Bolus: $bolusValStr $massUnit IVP  →  Infusion: $infValStr $infMassUnit/hr${ccPerHr > 0 ? " (${ccPerHr.toStringAsFixed(1)} cc/hr)" : ""}'
-          : 'Bolus: $bolusValStr $massUnit IVP';
+      final infOrderLine =
+          '$displayName Drip$bagLabel: Start at $infValStr $outRateUnit$ccLabel continuous IV infusion$infMaxLabel for $duration';
 
       return _ComputedMedResult(
         singleDoseValue: finalBolus,
@@ -346,12 +402,69 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
         isInfusion: true,
         isBolusInfusion: true,
         infusionDuration: duration,
-        customHeadline: summaryHeadline,
-        formattedOrderLine: combinedOrderLines,
+        customHeadline:
+            'Bolus: $bolusValStr $massUnit IVP  ->  Infusion: $infValStr $outRateUnit${ccPerHr > 0 ? " (${ccPerHr.toStringAsFixed(1)} cc/hr)" : ""}',
+        formattedOrderLine: '$bolusOrderLine\n$infOrderLine',
       );
     }
 
-    // 2. Handle Single-Step Flat or Weight-Based Medications (mg, g, or units)
+    // 2. Continuous Rate IV Infusions (e.g., Nitroglycerin 5 mcg/min, Max 200 mcg/min)
+    if (isRate) {
+      final isPerKg = med.doseUnit.toLowerCase().contains('/kg');
+      final rawRate = isPerKg
+          ? (_weightKg > 0 ? med.doseValue * _weightKg : 0.0)
+          : med.doseValue;
+      final capVal = med.maxDailyMg;
+      final exceedsMax = capVal > 0 && rawRate > capVal;
+      final finalRate = exceedsMax ? capVal : rawRate;
+      final outRateUnit = isPerKg
+          ? med.doseUnit.replaceFirst(RegExp(r'/kg', caseSensitive: false), '')
+          : med.doseUnit;
+
+      final bagAmt = _extractBagAmount(med);
+      final bagMl = _extractBagVolumeMl(med);
+      final bagDil = _extractBagDiluent(med);
+      final double ccPerHr = _computeDripCcPerHr(
+        effectiveRate: finalRate,
+        rateUnit: outRateUnit,
+        bagAmt: bagAmt,
+        bagMl: bagMl,
+      );
+
+      final valStr = _cleanNumber(double.parse(finalRate.toStringAsFixed(2)));
+      final bagUnitLabel = massUnit == 'units' ? 'units' : 'mg';
+      final bagLabel = (bagAmt > 0 && bagMl > 0)
+          ? ' (${_cleanNumber(bagAmt)} $bagUnitLabel + ${_cleanNumber(bagMl)}cc $bagDil)'
+          : '';
+      final ccLabel =
+          ccPerHr > 0 ? ' (${ccPerHr.toStringAsFixed(1)} cc/hr)' : '';
+      final maxLabel = capVal > 0
+          ? ' [Max ${_cleanNumber(capVal)} $maxUnit]'
+          : '';
+      final durLabel = duration.isNotEmpty ? ' — $duration' : '';
+
+      final headline = ccPerHr > 0
+          ? 'Start at $valStr $outRateUnit (${ccPerHr.toStringAsFixed(1)} cc/hr)'
+          : 'Start at $valStr $outRateUnit IV Infusion';
+
+      final orderLine =
+          '$displayName$bagLabel: Start at $valStr $outRateUnit$ccLabel IV infusion$maxLabel$durLabel';
+
+      return _ComputedMedResult(
+        singleDoseValue: finalRate,
+        massUnit: outRateUnit,
+        volumeMlPerDose: ccPerHr,
+        exceedsMax: exceedsMax,
+        maxUnit: maxUnit,
+        isInfusion: true,
+        isBolusInfusion: false,
+        infusionDuration: duration,
+        customHeadline: headline,
+        formattedOrderLine: orderLine.replaceAll(RegExp(r'\s+'), ' ').trim(),
+      );
+    }
+
+    // 3. Flat / Fixed Single-Step Doses (mg/dose, g/dose, mcg/dose, units/dose)
     final isPerKg = med.doseUnit.toLowerCase().contains('/kg');
     final isPerDay = med.doseUnit.toLowerCase().endsWith('/day');
     final effectiveMaxDaily = _resolveEffectiveMaxDaily(med, maxUnit);
@@ -400,7 +513,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       );
     }
 
-    // Weight-based calculation (mg/kg/day, mg/kg/dose, units/kg, mcg/kg, etc.)
+    // 4. Weight-Based Intermittent Doses (mg/kg/day, mg/kg/dose, mcg/kg, units/kg)
     final routeLower = med.route.toLowerCase();
     final shortRoute = routeLower.contains('iv') ||
             routeLower.contains('vial') ||
@@ -483,11 +596,11 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     final routeCtrl =
         TextEditingController(text: existing?.route ?? 'IV Infusion');
     final doseCtrl = TextEditingController(
-        text: existing != null ? _cleanNumber(existing.doseValue) : '60');
+        text: existing != null ? _cleanNumber(existing.doseValue) : '5');
     final durationCtrl = TextEditingController(
         text: existing != null
             ? _extractInfusionDuration(existing)
-            : 'Continuous (24-48 hrs)');
+            : 'Continuous (titrate q5min)');
     final freqCtrl =
         TextEditingController(text: existing?.frequency ?? 'Continuous');
     final dividesCtrl = TextEditingController(
@@ -497,9 +610,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     final stockMlCtrl = TextEditingController(
         text: existing != null ? _cleanNumber(existing.stockMl) : '1');
     final maxMgCtrl = TextEditingController(
-        text: existing != null ? _cleanNumber(existing.maxDailyMg) : '4000');
+        text: existing != null ? _cleanNumber(existing.maxDailyMg) : '200');
 
-    // Maintenance Infusion controllers for IV Bolus + Infusion
     final infRateCtrl = TextEditingController(
         text: existing != null && _extractInfusionRate(existing) > 0
             ? _cleanNumber(_extractInfusionRate(existing))
@@ -511,11 +623,11 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     final bagAmtCtrl = TextEditingController(
         text: existing != null && _extractBagAmount(existing) > 0
             ? _cleanNumber(_extractBagAmount(existing))
-            : '25000');
+            : '');
     final bagMlCtrl = TextEditingController(
         text: existing != null && _extractBagVolumeMl(existing) > 0
             ? _cleanNumber(_extractBagVolumeMl(existing))
-            : '250');
+            : '');
     String bagDiluent =
         existing != null ? _extractBagDiluent(existing) : 'D5W';
 
@@ -525,8 +637,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
         text: existing != null ? _extractCleanNotes(existing) : '');
 
     final routePresets = [
-      'IV Bolus + Infusion',
       'IV Infusion',
+      'IV Bolus + Infusion',
       'IV Push',
       'Syrup/Suspension',
       'Vial',
@@ -538,9 +650,9 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
 
     String doseUnit = _doseUnits.contains(existing?.doseUnit)
         ? existing!.doseUnit
-        : 'mg/dose';
+        : 'mcg/min';
     String maxDoseUnit =
-        existing != null ? _extractMaxDoseUnit(existing) : 'mg/day';
+        existing != null ? _extractMaxDoseUnit(existing) : 'mcg/min';
     String infRateUnit = existing != null
         ? _extractInfusionRateUnit(existing)
         : 'units/kg/hr';
@@ -618,7 +730,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                     decoration: InputDecoration(
                       labelText: 'Route / Mode of Administration',
                       hintText:
-                          'e.g., IV Bolus + Infusion, IV Infusion, IV Push, PO',
+                          'e.g., IV Infusion, IV Bolus + Infusion, IV Push, PO',
                       suffixIcon: routeCtrl.text.isNotEmpty
                           ? IconButton(
                               tooltip: 'Clear route',
@@ -781,6 +893,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                         ),
                       ],
                     ),
+                  ],
+                  if (isInfusion) ...[
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -790,8 +904,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
                             decoration: const InputDecoration(
-                              labelText: 'Bag Drug (units/mg)',
-                              hintText: 'e.g., 25000',
+                              labelText: 'Bag Drug (mg/units, opt)',
+                              hintText: 'e.g., 10 or 50',
                             ),
                           ),
                         ),
@@ -802,8 +916,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
                             decoration: const InputDecoration(
-                              labelText: 'Bag Vol (mL)',
-                              hintText: 'e.g., 250',
+                              labelText: 'Bag Vol (mL, opt)',
+                              hintText: 'e.g., 100 or 250',
                             ),
                           ),
                         ),
@@ -823,18 +937,16 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                         ),
                       ],
                     ),
-                  ],
-                  const SizedBox(height: 8),
-                  if (isInfusion) ...[
+                    const SizedBox(height: 8),
                     TextField(
                       controller: durationCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Infusion Time / Duration (Required)',
-                        hintText: 'e.g., Continuous (24-48 hrs), 1hr, 30 mins',
+                        hintText: 'e.g., Continuous (titrate q5min), 1hr',
                       ),
                     ),
-                    const SizedBox(height: 8),
                   ],
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(
@@ -911,6 +1023,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                   const SizedBox(height: 8),
                   TextField(
                     controller: refNotesCtrl,
+                    maxLines: 2,
                     decoration: const InputDecoration(
                         labelText: 'Notes / Dilution Instructions'),
                   ),
@@ -964,11 +1077,11 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                     brandName: brandCtrl.text.trim(),
                     ageGroup: ageGroup,
                     route: finalRoute,
-                    doseValue: double.tryParse(doseCtrl.text) ?? 60.0,
+                    doseValue: double.tryParse(doseCtrl.text) ?? 5.0,
                     doseUnit: doseUnit,
                     frequency: freqCtrl.text.trim(),
                     dividesPerDay: int.tryParse(dividesCtrl.text) ?? 1,
-                    maxDailyMg: double.tryParse(maxMgCtrl.text) ?? 4000.0,
+                    maxDailyMg: double.tryParse(maxMgCtrl.text) ?? 200.0,
                     stockMg: double.tryParse(stockMgCtrl.text) ?? 1000.0,
                     stockMl: effectiveMl,
                     diluent: rLower.contains('iv') ||
@@ -1321,7 +1434,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                     final stockSummary = calc.isBolusInfusion
                         ? 'Duration: ${calc.infusionDuration}'
                         : calc.isInfusion
-                            ? 'Infusion Duration: ${calc.infusionDuration}'
+                            ? 'Duration: ${calc.infusionDuration}'
                             : (isSyrup
                                 ? 'Stock: ${med.stockMg} mg / ${med.stockMl} mL'
                                 : 'Stock: ${med.stockMg} ${calc.massUnit} (${med.route})');
