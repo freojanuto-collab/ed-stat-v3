@@ -25,7 +25,6 @@ class ActivePatientScreen extends StatefulWidget {
   @override
   State<ActivePatientScreen> createState() => _ActivePatientScreenState();
 }
-
 class _ActivePatientScreenState extends State<ActivePatientScreen>
     with WidgetsBindingObserver {
   final _facilityCtrl = TextEditingController(text: 'DOCTORS ORDER');
@@ -182,7 +181,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       _syncRespiratorySettings('Mechanical Ventilator');
     }
   }
-
   @override
   void initState() {
     super.initState();
@@ -459,7 +457,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
           .trim()
     ];
   }
-
   Future<void> _loadMedBank() async {
     final bank = await LocalDbService.getMedications();
     if (!mounted) return;
@@ -763,7 +760,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     }
     widget.onOrderUpdated(updated);
   }
-
   Future<void> _openIntubationProtocolDialog() async {
     if (widget.orderSet == null) return;
     await _loadMedBank();
@@ -1212,7 +1208,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     });
     widget.onOrderUpdated(finalUpdated);
   }
-
   void _addManualLabOrImaging() {
     if (widget.orderSet == null || _customLabCtrl.text.trim().isEmpty) return;
     final lab = _customLabCtrl.text.trim();
@@ -2277,4 +2272,4 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     const SizedBox(height: 8),
                     _buildOrderLineList(generalSpecialEntries, w, (idx) {
                       final u = o.copyWith();
-                      u.specialOrders.re
+                      u.specialOrders.removeA
