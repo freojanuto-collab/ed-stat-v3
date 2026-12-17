@@ -206,38 +206,14 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     for (final c in [
-      _facilityCtrl,
-      _nameCtrl,
-      _ageSexCtrl,
-      _roomCtrl,
-      _dispositionCtrl,
-      _weightCtrl,
-      _heightCtrl,
-      _egfrCtrl,
-      _dateTimeCtrl,
-      _doctorNameCtrl,
-      _licenseCtrl,
-      _admittingDrCtrl,
-      _prevLabsCtrl,
-      _refusalNoteCtrl,
-      _customLabCtrl,
-      _customRedSignCtrl,
-      _coMgmtCtrl,
-      _specialOrderFreeCtrl,
-      _medSearchCtrl,
-      _reassessmentCtrl,
-      _informedDrCtrl,
-      _informedTimeCtrl,
-      _cpapPeepCtrl,
-      _cpapFio2Ctrl,
-      _bipapIpapCtrl,
-      _bipapEpapCtrl,
-      _bipapFio2Ctrl,
-      _bipapRateCtrl,
-      _ventTvPinspCtrl,
-      _ventRrCtrl,
-      _ventPeepCtrl,
-      _ventFio2Ctrl,
+      _facilityCtrl, _nameCtrl, _ageSexCtrl, _roomCtrl, _dispositionCtrl,
+      _weightCtrl, _heightCtrl, _egfrCtrl, _dateTimeCtrl, _doctorNameCtrl,
+      _licenseCtrl, _admittingDrCtrl, _prevLabsCtrl, _refusalNoteCtrl,
+      _customLabCtrl, _customRedSignCtrl, _coMgmtCtrl, _specialOrderFreeCtrl,
+      _medSearchCtrl, _reassessmentCtrl, _informedDrCtrl, _informedTimeCtrl,
+      _cpapPeepCtrl, _cpapFio2Ctrl, _bipapIpapCtrl, _bipapEpapCtrl,
+      _bipapFio2Ctrl, _bipapRateCtrl, _ventTvPinspCtrl, _ventRrCtrl,
+      _ventPeepCtrl, _ventFio2Ctrl,
     ]) {
       c.dispose();
     }
@@ -2301,4 +2277,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     const SizedBox(height: 8),
                     _buildOrderLineList(generalSpecialEntries, w, (idx) {
                       final u = o.copyWith();
-                      u.specialOrders.removeAt(id
+                      u.specialOrders.removeAt(idx);
+                      widget.onOrderUpdated(u);
+                    }),
+                    const SizedBox(height: 8),
+                    T
