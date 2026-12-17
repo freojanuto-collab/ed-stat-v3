@@ -272,9 +272,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _loadMedBank();
-    }
+    if (state == AppLifecycleState.resumed) _loadMedBank();
   }
 
   @override
@@ -293,9 +291,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     }
   }
 
-  String _cleanNumber(double value) {
-    return value % 1 == 0 ? value.toInt().toString() : value.toString();
-  }
+  String _cleanNumber(double value) =>
+      value % 1 == 0 ? value.toInt().toString() : value.toString();
 
   String _getMedMetaTag(CustomMedication med, String prefix) {
     for (final segment in med.notes.split('|')) {
@@ -369,8 +366,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       final capNote = bolusExceeded
           ? ' [capped at Max ${_cleanNumber(bolusCap)} $massUnit]'
           : '';
-      final bolusLine =
-          '$name: $bolusStr $massUnit IV Push bolus$capNote';
+      final bolusLine = '$name: $bolusStr $massUnit IV Push bolus$capNote';
 
       final infRate =
           double.tryParse(_getMedMetaTag(med, 'inf_rate:')) ?? 0.0;
@@ -517,17 +513,13 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   Future<void> _loadMedBank() async {
     final bank = await LocalDbService.getMedications();
     if (!mounted) return;
-
     final seen = <String>{};
     final deduplicated = <CustomMedication>[];
     for (final m in bank) {
       final key =
           '${m.genericName.trim().toLowerCase()}|${m.brandName.trim().toLowerCase()}|${m.doseValue}|${m.doseUnit.trim().toLowerCase()}|${m.route.trim().toLowerCase()}|${m.frequency.trim().toLowerCase()}';
-      if (seen.add(key)) {
-        deduplicated.add(m);
-      }
+      if (seen.add(key)) deduplicated.add(m);
     }
-
     setState(() => _medBank = deduplicated);
   }
 
@@ -574,9 +566,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       _currentSavedPatientId = null;
       _dateTimeCtrl.text = DateFormat('MM/dd/yyyy HH:mm').format(DateTime.now());
       final orderRoom = (o?.admission['room'] ?? '').trim();
-      if (orderRoom.isNotEmpty) {
-        _roomCtrl.text = orderRoom;
-      }
+      if (orderRoom.isNotEmpty) _roomCtrl.text = orderRoom;
       final orderService = (o?.admission['service'] ?? '').trim();
       if (orderService.isNotEmpty && !orderService.contains('______')) {
         _admittingDrCtrl.text = orderService;
@@ -584,9 +574,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     }
 
     final savedHeight = (o?.admission['height_cm'] ?? '').trim();
-    if (savedHeight.isNotEmpty) {
-      _heightCtrl.text = savedHeight;
-    }
+    if (savedHeight.isNotEmpty) _heightCtrl.text = savedHeight;
 
     final orderDisp = (o?.admission['disposition'] ?? '').trim();
     if (_dispositionOptions.contains(orderDisp)) {
@@ -647,7 +635,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     if (_admittingDrCtrl.text.trim().isNotEmpty) {
       updated.admission['service'] = _admittingDrCtrl.text.trim();
     }
-
     if (disp.toUpperCase() == 'HAMA' &&
         !_selectedRefusalTypes.contains('HAMA')) {
       _selectedRefusalTypes.add('HAMA');
@@ -658,7 +645,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
           _selectedRefusalTypes.join(',');
       updated.secondarySurvey['refusal_note'] = generated;
     }
-
     widget.onOrderUpdated(updated);
   }
 
@@ -842,7 +828,6 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       _openIntubationProtocolDialog();
       return;
     }
-
     final updated = widget.orderSet!.copyWith();
     if (item == 'CPAP') {
       _forIntubation = false;
@@ -1373,4 +1358,1206 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             value: tubeChoice,
                             isDense: true,
                             decoration: const InputDecoration(
-                              labelText: 'G
+                              labelText: 'Gastric Tube',
+                              isDense: true,
+                            ),
+                            items: ['NGT', 'OGT', 'None']
+                                .map((e) => DropdownMenuItem(
+                                    value: e,
+                                    child: Text(e,
+                                        style:
+                                            const TextStyle(fontSize: 12.5))))
+                                .toList(),
+                            onChanged: (v) =>
+                                setDialogState(() => tubeChoice = v ?? 'NGT'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        const Text('Target mL/kg IBW: ',
+                            style: TextStyle(
+                                fontSize: 11.5, fontWeight: FontWeight.w600)),
+                        ...[6.0, 7.0, 8.0].map((factor) {
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text('${factor.toInt()} mL/kg',
+                                  style: const TextStyle(fontSize: 11)),
+                              selected: modalMlPerKg == factor,
+                              onSelected: (_) => setDialogState(() {
+                                modalMlPerKg = factor;
+                                refreshVt();
+                              }),
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: intubVentMode,
+                            isDense: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Mode',
+                              isDense: true,
+                            ),
+                            items: ['AC/VC', 'SIMV', 'AC/PC']
+                                .map((m) => DropdownMenuItem(
+                                    value: m,
+                                    child: Text(m,
+                                        style: const TextStyle(fontSize: 12))))
+                                .toList(),
+                            onChanged: (v) => setDialogState(
+                                () => intubVentMode = v ?? 'AC/VC'),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: intubVtCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Vt (mL)',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: intubRrCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'RR (/min)',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: intubFio2Ctrl,
+                            decoration: const InputDecoration(
+                              labelText: 'FiO2 (%)',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: intubPeepCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'PEEP',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Post-Intubation Analgesia, Sedation & Stress Ulcer Prophylaxis (from Medication Bank):',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 11.5),
+                    ),
+                    const SizedBox(height: 6),
+                    if (_medBank.isEmpty)
+                      const Text(
+                        'No medications found in your Medication Bank yet. Add post-intubation drugs in Med Bank & Drip first.',
+                        style: TextStyle(
+                            fontSize: 12, color: ClinicalColors.emergencyRed),
+                      )
+                    else
+                      Autocomplete<CustomMedication>(
+                        displayStringForOption: _formatMedDisplayTitle,
+                        optionsBuilder: (TextEditingValue val) {
+                          final q = val.text.trim().toLowerCase();
+                          if (q.isEmpty) return _medBank;
+                          return _medBank.where((m) =>
+                              m.genericName.toLowerCase().contains(q) ||
+                              m.brandName.toLowerCase().contains(q) ||
+                              m.route.toLowerCase().contains(q));
+                        },
+                        onSelected: (med) {
+                          setDialogState(() {
+                            if (!selectedPostIntubMeds
+                                .any((x) => x.id == med.id)) {
+                              selectedPostIntubMeds.add(med);
+                            }
+                          });
+                        },
+                        fieldViewBuilder:
+                            (context, ctrl, focus, onFieldSubmitted) {
+                          return TextField(
+                            controller: ctrl,
+                            focusNode: focus,
+                            decoration: const InputDecoration(
+                              hintText:
+                                  'Search Medication Bank for Analgesia, Sedation (RASS 0 to -2) & PPI...',
+                              prefixIcon: Icon(Icons.search, size: 18),
+                              isDense: true,
+                            ),
+                          );
+                        },
+                      ),
+                    if (selectedPostIntubMeds.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      ...selectedPostIntubMeds.map((med) {
+                        final line = _buildFormattedMedOrderLine(med,
+                            overrideWeight: actualWt);
+                        return ListTile(
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('• $line',
+                              style: const TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w600)),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.close, size: 16),
+                            onPressed: () => setDialogState(
+                                () => selectedPostIntubMeds.remove(med)),
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: ClinicalColors.emergencyRed,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.pop(ctx, true),
+                icon: const Icon(Icons.check, size: 18),
+                label: const Text('Apply Separated RSI & Post-Intubation Orders'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (applied != true || !mounted || widget.orderSet == null) return;
+
+    if (modalHeightCtrl.text.trim().isNotEmpty) {
+      _heightCtrl.text = modalHeightCtrl.text.trim();
+    }
+    if (modalWeightCtrl.text.trim().isNotEmpty) {
+      _weightCtrl.text = modalWeightCtrl.text.trim();
+    }
+
+    final updated = widget.orderSet!.copyWith();
+    if (_heightCtrl.text.trim().isNotEmpty) {
+      updated.admission['height_cm'] = _heightCtrl.text.trim();
+    }
+
+    final actualWt = _weightKg ?? 60.0;
+    final ibw = calcModalIbw();
+
+    updated.statMedications.removeWhere(_isRsiLine);
+    for (final entry in selectedRsiEntries) {
+      updated.statMedications.add(formatRsiEntryLine(entry, actualWt));
+    }
+
+    final ibwTag = ibw != null
+        ? ' [IBW ${ibw.toStringAsFixed(1)} kg @ ${_cleanNumber(modalMlPerKg)} mL/kg]'
+        : '';
+    final ventOrder =
+        'Intubation -> Mechanical Ventilator ($intubVentMode, Vt ${intubVtCtrl.text.trim()} mL$ibwTag, RR ${intubRrCtrl.text.trim()}/min, FiO2 ${intubFio2Ctrl.text.trim()}%, PEEP ${intubPeepCtrl.text.trim()} cmH2O, target SpO2 92-96%)';
+    updated.nursing['o2_support'] = ventOrder;
+
+    updated.nursing['vitals'] =
+        'Continuous ECG, SpO2, Waveform ETCO2; VS & Neuro (GCS, pupils) q15m x 1h, q30m x 2h, then q1h once stable; Strict Hourly I&O';
+
+    updated.maintenanceMedications.removeWhere(_isPostIntubationLine);
+    for (final med in selectedPostIntubMeds) {
+      for (final singleLine in _buildFormattedMedOrderLines(med,
+          overrideWeight: actualWt)) {
+        updated.maintenanceMedications.add('POST-INTUB: $singleLine');
+      }
+    }
+
+    updated.specialOrders.removeWhere(_isPostIntubationLine);
+    final postIntubCareOrders = [
+      'POST-INTUB: PRE-INTUBATION: Secure written informed consent for intubation & ICU care (or document life-saving rationale); pre-oxygenate with 100% O2 via NRBM/BVM x 3-5 mins; sniffing position / 30 deg HOB.',
+      'POST-INTUB: ETT PLACEMENT: Insert ETT size ${ettSizeCtrl.text.trim()} mm, inflate cuff, secure at ${ettDepthCtrl.text.trim()} cm at lips/incisors; confirm via waveform/colorimetric ETCO2, bilateral breath sounds & absent epigastric sounds.',
+      if (tubeChoice != 'None')
+        'POST-INTUB: Insert $tubeChoice post-intubation.',
+      'POST-INTUB: VENT & AIRWAY CARE: Check ETT cuff pressure q8h (maintain 20-30 cmH2O), suction ETT PRN aseptically, chlorhexidine oral care, DVT & pressure ulcer prophylaxis.',
+    ];
+    updated.specialOrders.addAll(postIntubCareOrders);
+
+    const statIntubLabs = [
+      'STAT PORTABLE CHEST AP (ETT & NGT)',
+      '12 ECG',
+      'ABG / VBG (20-30 MIN POST-VENT)',
+    ];
+    for (final lab in statIntubLabs) {
+      if (!updated.labsSelected.contains(lab)) {
+        updated.labsSelected.add(lab);
+      }
+    }
+
+    final finalUpdated = updated.copyWith(
+      isEmergency: true,
+      wof:
+          'NOTIFY MD IMMEDIATELY FOR: SBP < 90 mmHg or MAP < 65 mmHg, HR < 50 or > 130 bpm, SpO2 < 90%, Peak Airway Pressure > 35 cmH2O, UO < 0.5 mL/kg/hr, or accidental extubation.',
+    );
+
+    setState(() {
+      _forIntubation = true;
+      _ventMode = intubVentMode;
+      _ventMlPerKg = modalMlPerKg;
+      _ventTvPinspCtrl.text = '${intubVtCtrl.text.trim()} mL';
+      _ventRrCtrl.text = intubRrCtrl.text.trim();
+      _ventPeepCtrl.text = intubPeepCtrl.text.trim();
+      _ventFio2Ctrl.text = intubFio2Ctrl.text.trim();
+    });
+    widget.onOrderUpdated(finalUpdated);
+  }
+
+  void _addManualLabOrImaging() {
+    if (widget.orderSet == null) return;
+    final lab = _customLabCtrl.text.trim();
+    if (lab.isEmpty) return;
+    final updated = widget.orderSet!.copyWith();
+    if (!updated.labsSelected.contains(lab)) {
+      updated.labsSelected.add(lab);
+    }
+    _customLabCtrl.clear();
+    widget.onOrderUpdated(updated);
+  }
+
+  void _addSpecialOrderLine() {
+    if (widget.orderSet == null) return;
+    final line = _specialOrderFreeCtrl.text.trim();
+    if (line.isEmpty) return;
+    final updated = widget.orderSet!.copyWith();
+    updated.specialOrders.add(line);
+    _specialOrderFreeCtrl.clear();
+    widget.onOrderUpdated(updated);
+  }
+
+  void _onSelectMedicationFromBank(CustomMedication med) {
+    if (widget.orderSet == null) return;
+    final formattedLines = _buildFormattedMedOrderLines(med);
+    final isStatTarget = med.isEmergency ||
+        med.route.toLowerCase().contains('drip') ||
+        med.route.toLowerCase().contains('bolus');
+
+    final updated = widget.orderSet!.copyWith();
+    for (final line in formattedLines) {
+      if (isStatTarget) {
+        updated.statMedications.add(line);
+      } else {
+        updated.maintenanceMedications.add(line);
+      }
+    }
+    widget.onOrderUpdated(updated);
+
+    _medSearchCtrl.clear();
+    _medSearchFocus.unfocus();
+    setState(() {});
+  }
+
+  void _syncOrderFields({bool? checked}) {
+    if (widget.orderSet == null) return;
+    final isChecked = checked ?? widget.orderSet!.attendingInformedChecked;
+    final updated = widget.orderSet!.copyWith(
+      coManagement: _coMgmtCtrl.text.trim(),
+      attendingInformedChecked: isChecked,
+      attendingInformedName: _informedDrCtrl.text.trim(),
+      attendingInformedTime: _informedTimeCtrl.text.trim(),
+      reassessmentNote: _reassessmentCtrl.text.trim(),
+    );
+    updated.admission['room'] = _roomCtrl.text.trim();
+    updated.admission['disposition'] = _dispositionCtrl.text.trim();
+    updated.secondarySurvey['previous_labs'] = _prevLabsCtrl.text.trim();
+    updated.secondarySurvey['refusal_types'] = _selectedRefusalTypes.join(',');
+    updated.secondarySurvey['refusal_note'] = _refusalNoteCtrl.text.trim();
+    if (_heightCtrl.text.trim().isNotEmpty) {
+      updated.admission['height_cm'] = _heightCtrl.text.trim();
+    }
+    if (_admittingDrCtrl.text.trim().isNotEmpty) {
+      updated.admission['service'] = _admittingDrCtrl.text.trim();
+    }
+    widget.onOrderUpdated(updated);
+  }
+
+  void _openPdfPreview() async {
+    if (widget.orderSet == null) return;
+    final syncedOrder = widget.orderSet!.copyWith(
+      coManagement: _coMgmtCtrl.text.trim(),
+      attendingInformedName: _informedDrCtrl.text.trim(),
+      attendingInformedTime: _informedTimeCtrl.text.trim(),
+      reassessmentNote: _reassessmentCtrl.text.trim(),
+    );
+    syncedOrder.admission['room'] = _roomCtrl.text.trim();
+    syncedOrder.admission['disposition'] = _dispositionCtrl.text.trim();
+    syncedOrder.secondarySurvey['previous_labs'] = _prevLabsCtrl.text.trim();
+    syncedOrder.secondarySurvey['refusal_types'] =
+        _selectedRefusalTypes.join(',');
+    syncedOrder.secondarySurvey['refusal_note'] = _refusalNoteCtrl.text.trim();
+    if (_heightCtrl.text.trim().isNotEmpty) {
+      syncedOrder.admission['height_cm'] = _heightCtrl.text.trim();
+    }
+    if (_admittingDrCtrl.text.trim().isNotEmpty) {
+      syncedOrder.admission['service'] = _admittingDrCtrl.text.trim();
+    }
+    widget.onOrderUpdated(syncedOrder);
+
+    await _savePhysicianProfile();
+    if (_nameCtrl.text.trim().isNotEmpty) {
+      await _saveChartPerPatientName();
+    }
+    if (!mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PdfPreviewScreen(
+          facilityTitle: _facilityCtrl.text.trim(),
+          patientName: _nameCtrl.text.trim(),
+          ageSex: _ageSexCtrl.text.trim(),
+          room: _roomCtrl.text.trim(),
+          weightKg: _weightKg,
+          egfrMlMin: _egfrMlMin,
+          dateTimeStr: _dateTimeCtrl.text.trim(),
+          doctorName: _doctorNameCtrl.text.trim(),
+          licenseNo: _licenseCtrl.text.trim(),
+          attendingEmPhysician: _admittingDrCtrl.text.trim(),
+          refusalNote: _refusalNoteCtrl.text.trim(),
+          orderSet: syncedOrder,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRespiratorySettingsBox(String currentO2) {
+    final lower = currentO2.toLowerCase();
+    final isCpap = lower.startsWith('cpap');
+    final isBipap = lower.startsWith('bipap');
+    final isIntubation = lower.startsWith('intubation') || _forIntubation;
+    final isMechVent =
+        lower.startsWith('mechanical ventilator') || isIntubation;
+
+    if (!isCpap && !isBipap && !isMechVent) {
+      return const SizedBox.shrink();
+    }
+
+    final ibw = _computeIdealBodyWeightKg();
+
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: isIntubation
+            ? ClinicalColors.emergencyRed.withOpacity(0.06)
+            : ClinicalColors.normalGreen.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: isIntubation
+              ? ClinicalColors.emergencyRed.withOpacity(0.45)
+              : ClinicalColors.normalGreen.withOpacity(0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isCpap
+                      ? 'CPAP Settings (Single Continuous Pressure)'
+                      : isBipap
+                          ? 'BiPAP Settings (Bilevel IPAP / EPAP)'
+                          : isIntubation
+                              ? 'Intubation & Mechanical Ventilator Settings (Vt = IBW x mL/kg)'
+                              : 'Mechanical Ventilator Settings (Vt = IBW x mL/kg)',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                    color: isIntubation
+                        ? ClinicalColors.emergencyRed
+                        : ClinicalColors.normalGreen,
+                  ),
+                ),
+              ),
+              if (isIntubation)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: ClinicalColors.emergencyRed,
+                    side: const BorderSide(color: ClinicalColors.emergencyRed),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: _openIntubationProtocolDialog,
+                  icon: const Icon(Icons.edit_note, size: 16),
+                  label: const Text('Edit RSI / Post-Intubation',
+                      style: TextStyle(fontSize: 11)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (isCpap)
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _cpapPeepCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('CPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'CPAP / PEEP (cmH2O)',
+                      hintText: '5-12',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _cpapFio2Ctrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('CPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'FiO2 (%)',
+                      hintText: '21-100',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          if (isBipap)
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _bipapIpapCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'IPAP (cmH2O)',
+                      hintText: '10-20',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _bipapEpapCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'EPAP (cmH2O)',
+                      hintText: '5-10',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _bipapFio2Ctrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'FiO2 (%)',
+                      hintText: '21-100',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _bipapRateCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _syncRespiratorySettings('BiPAP'),
+                    decoration: const InputDecoration(
+                      labelText: 'Backup RR (opt)',
+                      hintText: 'bpm',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          if (isMechVent) ...[
+            Row(
+              children: [
+                Text(
+                  ibw != null
+                      ? 'IBW: ${ibw.toStringAsFixed(1)} kg  •  Target Vt:'
+                      : 'Enter Ht (cm) above for IBW  •  Target Vt:',
+                  style: const TextStyle(
+                      fontSize: 11.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(width: 6),
+                ...[6.0, 7.0, 8.0].map((factor) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: ChoiceChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text('${factor.toInt()} mL/kg',
+                          style: const TextStyle(fontSize: 10.5)),
+                      selected: _ventMlPerKg == factor,
+                      onSelected: (_) {
+                        setState(() {
+                          _ventMlPerKg = factor;
+                          _recalculateVentVtFromHeight();
+                        });
+                      },
+                    ),
+                  );
+                }),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: DropdownButtonFormField<String>(
+                    value: _ventMode,
+                    isDense: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Mode',
+                      isDense: true,
+                    ),
+                    items: ['AC/VC', 'AC/PC', 'SIMV', 'PSV']
+                        .map((m) => DropdownMenuItem(
+                              value: m,
+                              child:
+                                  Text(m, style: const TextStyle(fontSize: 12)),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setState(() => _ventMode = v);
+                      _syncRespiratorySettings('Mechanical Ventilator');
+                    },
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 3,
+                  child: TextField(
+                    controller: _ventTvPinspCtrl,
+                    onChanged: (_) =>
+                        _syncRespiratorySettings('Mechanical Ventilator'),
+                    decoration: const InputDecoration(
+                      labelText: 'TV (mL) / Pinsp (cmH2O)',
+                      hintText: 'e.g., 420 mL or 14 cmH2O',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _ventRrCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) =>
+                        _syncRespiratorySettings('Mechanical Ventilator'),
+                    decoration: const InputDecoration(
+                      labelText: 'RR (bpm)',
+                      hintText: '12-20',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _ventPeepCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) =>
+                        _syncRespiratorySettings('Mechanical Ventilator'),
+                    decoration: const InputDecoration(
+                      labelText: 'PEEP (cmH2O)',
+                      hintText: '5',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _ventFio2Ctrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) =>
+                        _syncRespiratorySettings('Mechanical Ventilator'),
+                    decoration: const InputDecoration(
+                      labelText: 'FiO2 (%)',
+                      hintText: '50',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            'Order line: $currentO2',
+            style: const TextStyle(fontSize: 11.5, fontStyle: FontStyle.italic),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMedicationBankSelector() {
+    if (_medBank.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: ClinicalColors.emergencyRed.withOpacity(0.07),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Medication Bank is empty. Add medications in the Med Bank & Drip tab to insert orders here.',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Refresh Medication Bank',
+              icon: const Icon(Icons.refresh, size: 18),
+              onPressed: _loadMedBank,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final pinnedQuickMeds = _medBank
+        .where((m) =>
+            m.isEmergency ||
+            m.route.toLowerCase().contains('drip') ||
+            m.route.toLowerCase().contains('bolus'))
+        .take(6)
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Select from Medication Bank (${_medBank.length} drugs):',
+              style:
+                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5),
+            ),
+            const SizedBox(width: 4),
+            InkWell(
+              onTap: _loadMedBank,
+              borderRadius: BorderRadius.circular(12),
+              child: const Padding(
+                padding: EdgeInsets.all(2),
+                child: Icon(Icons.refresh, size: 15),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        RawAutocomplete<CustomMedication>(
+          textEditingController: _medSearchCtrl,
+          focusNode: _medSearchFocus,
+          displayStringForOption: _formatMedDisplayTitle,
+          optionsBuilder: (TextEditingValue textEditingValue) {
+            final query = textEditingValue.text.trim().toLowerCase();
+            if (query.isEmpty) {
+              return const Iterable<CustomMedication>.empty();
+            }
+            return _medBank.where((med) =>
+                med.genericName.toLowerCase().contains(query) ||
+                med.brandName.toLowerCase().contains(query) ||
+                med.route.toLowerCase().contains(query) ||
+                med.frequency.toLowerCase().contains(query) ||
+                _formatMedSubtitle(med).toLowerCase().contains(query));
+          },
+          onSelected: _onSelectMedicationFromBank,
+          fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
+            return TextField(
+              controller: controller,
+              focusNode: focusNode,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText:
+                    'Search Medication Bank (e.g., Heparin, Ceftriaxone, Norepi)...',
+                prefixIcon: const Icon(Icons.search, size: 19),
+                suffixIcon: controller.text.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.clear, size: 18),
+                        onPressed: () {
+                          controller.clear();
+                          setState(() {});
+                        },
+                      )
+                    : null,
+                isDense: true,
+              ),
+            );
+          },
+          optionsViewBuilder: (context, onSelected, options) {
+            return Align(
+              alignment: Alignment.topLeft,
+              child: Material(
+                elevation: 4,
+                borderRadius: BorderRadius.circular(8),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxHeight: 260,
+                    maxWidth: 520,
+                  ),
+                  child: ListView.separated(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    itemCount: options.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final med = options.elementAt(index);
+                      final isStat = med.isEmergency ||
+                          med.route.toLowerCase().contains('drip') ||
+                          med.route.toLowerCase().contains('bolus');
+                      return ListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        title: Text(
+                          _formatMedDisplayTitle(med),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                        subtitle: Text(
+                          _formatMedSubtitle(med),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        trailing: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: (isStat
+                                    ? ClinicalColors.emergencyRed
+                                    : ClinicalColors.normalGreen)
+                                .withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            isStat ? '+ STAT' : '+ Maint',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: isStat
+                                  ? ClinicalColors.emergencyRed
+                                  : ClinicalColors.normalGreen,
+                            ),
+                          ),
+                        ),
+                        onTap: () => onSelected(med),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        if (pinnedQuickMeds.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: pinnedQuickMeds.map((m) {
+              return ActionChip(
+                label: Text('+ ${_formatMedDisplayTitle(m)}',
+                    style: const TextStyle(fontSize: 11)),
+                onPressed: () => _onSelectMedicationFromBank(m),
+              );
+            }).toList(),
+          ),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final o = widget.orderSet;
+    if (o == null) {
+      return const Center(
+          child: Text('Select or create a Doctors Order first.'));
+    }
+
+    String w(String raw) => DoctorOrderSet.resolveWeightTokens(raw, _weightKg);
+    final currentVitalsLower = (o.nursing['vitals'] ?? '').toLowerCase();
+    final currentO2 = o.nursing['o2_support'] ?? '';
+    final extraRedSigns = o.highRiskRedSigns
+        .where((s) => !_individualRedSigns.contains(s))
+        .toList();
+
+    final rsiEntries = o.statMedications
+        .asMap()
+        .entries
+        .where((e) => _isRsiLine(e.value))
+        .toList();
+    final generalStatEntries = o.statMedications
+        .asMap()
+        .entries
+        .where((e) => !_isRsiLine(e.value))
+        .toList();
+
+    final postIntubMedEntries = o.maintenanceMedications
+        .asMap()
+        .entries
+        .where((e) => _isPostIntubationLine(e.value))
+        .toList();
+    final generalMaintEntries = o.maintenanceMedications
+        .asMap()
+        .entries
+        .where((e) => !_isPostIntubationLine(e.value))
+        .toList();
+
+    final postIntubCareEntries = o.specialOrders
+        .asMap()
+        .entries
+        .where((e) => _isPostIntubationLine(e.value))
+        .toList();
+    final generalSpecialEntries = o.specialOrders
+        .asMap()
+        .entries
+        .where((e) => !_isPostIntubationLine(e.value))
+        .toList();
+
+    final rawSymptoms = (o.secondarySurvey['symptoms'] ?? '').trim();
+    final displaySymptoms =
+        rawSymptoms.toLowerCase().startsWith('built from local standing template')
+            ? ''
+            : rawSymptoms;
+
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: const BoxDecoration(
+            border:
+                Border(bottom: BorderSide(color: ClinicalColors.subtleBorder)),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _facilityCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Form Title',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: _nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Patient Name (Required to Save)',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: 72,
+                    child: TextField(
+                      controller: _weightCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Wt (kg)',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: 72,
+                    child: TextField(
+                      controller: _heightCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) {
+                        setState(() {
+                          _recalculateVentVtFromHeight();
+                        });
+                        _syncHeaderAdmissionFields();
+                      },
+                      decoration: const InputDecoration(
+                        labelText: 'Ht (cm)',
+                        hintText: 'IBW',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: 74,
+                    child: TextField(
+                      controller: _egfrCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'eGFR',
+                        hintText: 'mL/min',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _ageSexCtrl,
+                      onChanged: (_) {
+                        setState(() {
+                          _recalculateVentVtFromHeight();
+                          if (_detectMinorOrComatose() &&
+                              !_isComatoseOrMinor &&
+                              _selectedRefusalTypes.isNotEmpty) {
+                            _isComatoseOrMinor = true;
+                            _refreshRefusalNoteAndSync();
+                          }
+                        });
+                      },
+                      decoration: const InputDecoration(
+                        labelText: 'Age / Sex',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: _roomCtrl,
+                      onChanged: (_) => _syncHeaderAdmissionFields(),
+                      decoration: const InputDecoration(
+                        labelText: 'Room / Unit',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 2,
+                    child: DropdownButtonFormField<String>(
+                      value: _dispositionOptions
+                              .contains(_dispositionCtrl.text.trim())
+                          ? _dispositionCtrl.text.trim()
+                          : null,
+                      isDense: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Disposition',
+                        isDense: true,
+                      ),
+                      items: _dispositionOptions
+                          .map((d) => DropdownMenuItem(
+                                value: d,
+                                child: Text(d,
+                                    style: const TextStyle(fontSize: 13)),
+                              ))
+                          .toList(),
+                      onChanged: (val) {
+                        if (val == null) return;
+                        setState(() => _dispositionCtrl.text = val);
+                        _syncHeaderAdmissionFields();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: _dateTimeCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Date & Time',
+                        isDense: true,
+                        suffixIcon: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Set Current Time Now',
+                              icon: const Icon(Icons.update, size: 18),
+                              onPressed: () => setState(() {
+                                _dateTimeCtrl.text =
+                                    DateFormat('MM/dd/yyyy HH:mm')
+                                        .format(DateTime.now());
+                              }),
+                            ),
+                            IconButton(
+                              tooltip: 'Pick Date & Time',
+                              icon: const Icon(Icons.calendar_today, size: 16),
+                              onPressed: _pickCustomDateTime,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: _doctorNameCtrl,
+                      onChanged: (_) => _savePhysicianProfile(),
+                      decoration: const InputDecoration(
+                        labelText: 'Ordering Doctor',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _licenseCtrl,
+                      onChanged: (_) => _savePhysicianProfile(),
+                      decoration: const InputDecoration(
+                        labelText: 'License No.',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: _admittingDrCtrl,
+                      onChanged: (_) {
+                        _savePhysicianProfile();
+                        _syncHeaderAdmissionFields();
+                      },
+                      decoration: const InputDecoration(
+                        labelText: 'Admitting Physician',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final synced = o.copyWith();
+                      synced.admission['room'] = _roomCtrl.text.trim();
+                      synced.admission['disposition'] =
+                          _dispositionCtrl.text.trim();
+                      synced.secondarySurvey['previous_labs'] =
+                          _prevLabsCtrl.text.trim();
+                      synced.secondarySurvey['refusal_types'] =
+                          _selectedRefusalTypes.join(',');
+                      synced.secondarySurvey['refusal_note'] =
+                          _refusalNoteCtrl.text.trim();
+                      if (_heightCtrl.text.trim().isNotEmpty) {
+                        synced.admission['height_cm'] = _heightCtrl.text.trim();
+                      }
+                      if (_admittingDrCtrl.text.trim().isNotEmpty) {
+                        synced.admission['service'] =
+                            _admittingDrCtrl.text.trim();
+                      }
+                      final edited = await Navigator.push<DoctorOrderSet>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              ManualOrderBuilderScreen(initialOrderSet: synced),
+                        ),
+                      );
+                      if (edited != null) {
+                        final newRoom = (edited.admission['room'] ?? '').trim();
+                        final newDisp =
+                            (edited.admission['disposition'] ?? '').trim();
+                        final newService =
+                            (edited.admission['service'] ?? '').trim();
+                        setState(() {
+                          if (newRoom.isNotEmpty) _roomCtrl.text = newRoom;
+                          if (newDisp.isNotEmpty) {
+                            _dispositionCtrl.text = newDisp;
+                          }
+                          if (newService.isNotEmpty &&
+                              !newService.contains('______')) {
+                            _admittingDrCtrl.text = newService;
+                          }
+                        });
+                        widget.onOrderUpdated(edited);
+                      }
+                    },
+                    icon: const Icon(Icons.checklist, size: 17),
+                    label: const Text('Edit ABCDE & Full Orders'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ClinicalColors.normalGreen,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: _saveChartPerPatientName,
+                    icon: const Icon(Icons.save_outlined, size: 17),
+                    label: const Text('Save Chart'),
+                  ),
+                  const Spacer(),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ClinicalColors.emergencyRed,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: _openPdfPreview,
+                    icon: const Icon(Icons.visibility_outlined, size: 18),
+                    label: const Text('Preview & Print'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
