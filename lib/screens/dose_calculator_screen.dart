@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../models/medication_model.dart';
 import '../services/dose_calculator_service.dart';
@@ -17,17 +19,37 @@ class DoseCalculatorScreen extends StatefulWidget {
   State<DoseCalculatorScreen> createState() => _DoseCalculatorScreenState();
 }
 
+class _DripPreset {
+  final String id, label, mixName, unit, diluent;
+  final double drugAmt, volMl, defaultDose;
+
+  const _DripPreset({
+    required this.id,
+    required this.label,
+    required this.mixName,
+    required this.drugAmt,
+    required this.volMl,
+    required this.defaultDose,
+    required this.unit,
+    required this.diluent,
+  });
+}
+
 class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
+  static const String _usagePrefsKey = 'ed_stat_drip_usage_counts_v1';
+
   final _weightCtrl = TextEditingController(text: '70');
   String _ageFilter = 'All';
   List<CustomMedication> _meds = [];
+  Map<String, int> _dripUsageCounts = {};
 
-  final _dripDrugCtrl = TextEditingController(text: 'Norepinephrine (Double)');
-  final _dripDoseCtrl = TextEditingController(text: '0.15');
-  final _dripBagMgCtrl = TextEditingController(text: '8');
+  String? _selectedPresetId;
+  final _dripDrugCtrl = TextEditingController();
+  final _dripDoseCtrl = TextEditingController(text: '0.1');
+  final _dripBagMgCtrl = TextEditingController(text: '10');
   final _dripBagMlCtrl = TextEditingController(text: '100');
-  String _dripUnit = 'mcg/kg/min';
-  String _dripDiluent = 'PNSS';
+  String _dripUnit = 'mcg/min';
+  String _dripDiluent = 'D5W';
 
   double get _weightKg => double.tryParse(_weightCtrl.text.trim()) ?? 0.0;
 
@@ -85,12 +107,65 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
   @override
   void initState() {
     super.initState();
-    _loadMeds();
+    _loadUsageAndMeds();
+  }
+
+  @override
+  void dispose() {
+    _weightCtrl.dispose();
+    _dripDrugCtrl.dispose();
+    _dripDoseCtrl.dispose();
+    _dripBagMgCtrl.dispose();
+    _dripBagMlCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadUsageAndMeds() async {
+    await _loadDripUsageCounts();
+    await _loadMeds();
+  }
+
+  Future<void> _loadDripUsageCounts() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_usagePrefsKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final parsed = <String, int>{};
+        for (final entry in decoded.entries) {
+          final k = entry.key.toString();
+          final v = int.tryParse(entry.value.toString()) ?? 0;
+          if (k.isNotEmpty && v > 0) parsed[k] = v;
+        }
+        if (mounted) setState(() => _dripUsageCounts = parsed);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _recordDripUsage(String usageKey) async {
+    final key = usageKey.trim().toLowerCase();
+    if (key.isEmpty) return;
+    final nextCounts = Map<String, int>.from(_dripUsageCounts);
+    nextCounts[key] = (nextCounts[key] ?? 0) + 1;
+    setState(() => _dripUsageCounts = nextCounts);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_usagePrefsKey, jsonEncode(nextCounts));
   }
 
   Future<void> _loadMeds() async {
     final meds = await LocalDbService.getMedications();
-    if (mounted) setState(() => _meds = meds);
+    if (!mounted) return;
+    setState(() {
+      _meds = meds;
+      final topTen = _getTopTenMostUsedDrips();
+      if (_selectedPresetId == null && topTen.isNotEmpty) {
+        _applyDripPreset(topTen.first, recordUse: false);
+      } else if (_selectedPresetId != null &&
+          !topTen.any((p) => p.id == _selectedPresetId)) {
+        _selectedPresetId = null;
+      }
+    });
   }
 
   String _formatMedDisplayName(CustomMedication med) {
@@ -99,30 +174,16 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     return b.isEmpty ? g : '$g ($b)';
   }
 
-  void _applyDripPreset(
-      String name, double mg, double ml, double dose, String unit, String dil) {
-    setState(() {
-      _dripDrugCtrl.text = name;
-      _dripBagMgCtrl.text = mg.toString();
-      _dripBagMlCtrl.text = ml.toString();
-      _dripDoseCtrl.text = dose.toString();
-      _dripUnit = unit;
-      _dripDiluent = dil;
-    });
-  }
-
-  String _cleanNumber(double value) {
-    return value % 1 == 0 ? value.toInt().toString() : value.toString();
-  }
+  String _cleanNumber(double value) =>
+      value % 1 == 0 ? value.toInt().toString() : value.toString();
 
   bool _isBolusAndInfusionRoute(String route) {
     final lower = route.trim().toLowerCase();
     return lower.contains('bolus') && lower.contains('infusion');
   }
 
-  bool _isInfusionRoute(String route) {
-    return route.trim().toLowerCase().contains('infusion');
-  }
+  bool _isInfusionRoute(String route) =>
+      route.trim().toLowerCase().contains('infusion');
 
   bool _isRateUnit(String unitStr) {
     final lower = unitStr.trim().toLowerCase();
@@ -155,35 +216,124 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     return 'mg/day';
   }
 
-  double _extractInfusionRate(CustomMedication med) {
-    return double.tryParse(_getMetaTag(med, 'inf_rate:')) ?? 0.0;
-  }
+  double _extractInfusionRate(CustomMedication med) =>
+      double.tryParse(_getMetaTag(med, 'inf_rate:')) ?? 0.0;
 
   String _extractInfusionRateUnit(CustomMedication med) {
     final val = _getMetaTag(med, 'inf_unit:');
     return _infusionRateUnits.contains(val) ? val : 'units/kg/hr';
   }
 
-  double _extractInfusionMax(CustomMedication med) {
-    return double.tryParse(_getMetaTag(med, 'inf_max:')) ?? 0.0;
-  }
+  double _extractInfusionMax(CustomMedication med) =>
+      double.tryParse(_getMetaTag(med, 'inf_max:')) ?? 0.0;
 
   String _extractInfusionMaxUnit(CustomMedication med) {
     final val = _getMetaTag(med, 'inf_max_unit:');
     return _infusionMaxUnits.contains(val) ? val : 'units/hr';
   }
 
-  double _extractBagAmount(CustomMedication med) {
-    return double.tryParse(_getMetaTag(med, 'bag_amt:')) ?? 0.0;
-  }
+  double _extractBagAmount(CustomMedication med) =>
+      double.tryParse(_getMetaTag(med, 'bag_amt:')) ?? 0.0;
 
-  double _extractBagVolumeMl(CustomMedication med) {
-    return double.tryParse(_getMetaTag(med, 'bag_ml:')) ?? 0.0;
-  }
+  double _extractBagVolumeMl(CustomMedication med) =>
+      double.tryParse(_getMetaTag(med, 'bag_ml:')) ?? 0.0;
 
   String _extractBagDiluent(CustomMedication med) {
     final val = _getMetaTag(med, 'bag_diluent:');
     return val.isNotEmpty ? val : 'D5W';
+  }
+
+  String _baseMassUnit(String unitStr) {
+    final lower = unitStr.toLowerCase();
+    if (lower.startsWith('units')) return 'units';
+    if (lower.startsWith('mcg')) return 'mcg';
+    if (lower.startsWith('g/')) return 'g';
+    return 'mg';
+  }
+
+  List<_DripPreset> _getTopTenMostUsedDrips() {
+    final candidates = <_DripPreset>[];
+    final seenIds = <String>{};
+
+    for (final med in _meds) {
+      if (!_isInfusionRoute(med.route)) continue;
+      final isBolusInf = _isBolusAndInfusionRoute(med.route);
+      final rateVal = isBolusInf ? _extractInfusionRate(med) : med.doseValue;
+      final rawUnit = isBolusInf ? _extractInfusionRateUnit(med) : med.doseUnit;
+      if (rateVal <= 0) continue;
+
+      final bagAmt = _extractBagAmount(med);
+      final bagMl = _extractBagVolumeMl(med);
+      final dil = _extractBagDiluent(med);
+      final title = _formatMedDisplayName(med);
+      final massUnit = _baseMassUnit(rawUnit);
+      final bagUnitShort = massUnit == 'units' ? 'units' : 'mg';
+      final mixName = (bagAmt > 0 && bagMl > 0)
+          ? '$title (${_cleanNumber(bagAmt)}$bagUnitShort + ${_cleanNumber(bagMl)}cc $dil)'
+          : title;
+
+      final id = med.id.isNotEmpty ? med.id : mixName.toLowerCase();
+      if (!seenIds.add(id)) continue;
+
+      final mappedUnit = [
+        'mcg/kg/min',
+        'mcg/min',
+        'mcg/hr',
+        'mg/hr',
+        'Units/hr'
+      ].firstWhere(
+        (u) => u.toLowerCase() == rawUnit.toLowerCase(),
+        orElse: () => rawUnit.toLowerCase().contains('unit')
+            ? 'Units/hr'
+            : rawUnit.toLowerCase().contains('mg')
+                ? 'mg/hr'
+                : 'mcg/min',
+      );
+
+      final count = _dripUsageCounts[id] ??
+          _dripUsageCounts[mixName.toLowerCase()] ??
+          0;
+      final label = (bagAmt > 0 && bagMl > 0)
+          ? '$title (${_cleanNumber(bagAmt)}$bagUnitShort/${_cleanNumber(bagMl)}cc $dil) • ${count}x'
+          : '$title (${_cleanNumber(rateVal)} $rawUnit) • ${count}x';
+
+      candidates.add(_DripPreset(
+        id: id,
+        label: label,
+        mixName: mixName,
+        drugAmt: bagAmt > 0 ? bagAmt : (med.stockMg > 0 ? med.stockMg : 10),
+        volMl: bagMl > 0 ? bagMl : 100,
+        defaultDose: rateVal,
+        unit: mappedUnit,
+        diluent: dil == 'PNSS' ? 'PNSS' : 'D5W',
+      ));
+    }
+
+    candidates.sort((a, b) {
+      final countA =
+          _dripUsageCounts[a.id] ?? _dripUsageCounts[a.mixName.toLowerCase()] ?? 0;
+      final countB =
+          _dripUsageCounts[b.id] ?? _dripUsageCounts[b.mixName.toLowerCase()] ?? 0;
+      if (countB != countA) return countB.compareTo(countA);
+      return a.label.toLowerCase().compareTo(b.label.toLowerCase());
+    });
+
+    return candidates.take(10).toList();
+  }
+
+  void _applyDripPreset(_DripPreset preset, {bool recordUse = true}) {
+    setState(() {
+      _selectedPresetId = preset.id;
+      _dripDrugCtrl.text = preset.mixName;
+      _dripBagMgCtrl.text = _cleanNumber(preset.drugAmt);
+      _dripBagMlCtrl.text = _cleanNumber(preset.volMl);
+      _dripDoseCtrl.text = _cleanNumber(preset.defaultDose);
+      _dripUnit = preset.unit;
+      _dripDiluent = preset.diluent;
+    });
+    if (recordUse) {
+      _recordDripUsage(preset.id);
+    }
   }
 
   String _extractCleanNotes(CustomMedication med) {
@@ -198,15 +348,13 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       'bag_ml:',
       'bag_diluent:',
     ];
-    final cleanParts = <String>[];
-    for (final segment in med.notes.split('|')) {
-      final s = segment.trim();
-      if (s.isEmpty) continue;
-      final lower = s.toLowerCase();
-      if (reservedPrefixes.any((p) => lower.startsWith(p))) continue;
-      cleanParts.add(s);
-    }
-    return cleanParts.join(' | ');
+    return med.notes
+        .split('|')
+        .map((s) => s.trim())
+        .where((s) =>
+            s.isNotEmpty &&
+            !reservedPrefixes.any((p) => s.toLowerCase().startsWith(p)))
+        .join(' | ');
   }
 
   String _buildMetadataNotes({
@@ -243,21 +391,10 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       parts.add(
           'bag_diluent:${bagDiluent.trim().isEmpty ? "D5W" : bagDiluent.trim()}');
     }
-    if (userNotes.trim().isNotEmpty) {
-      parts.add(userNotes.trim());
-    }
+    if (userNotes.trim().isNotEmpty) parts.add(userNotes.trim());
     return parts.join(' | ');
   }
 
-  String _baseMassUnit(String unitStr) {
-    final lower = unitStr.toLowerCase();
-    if (lower.startsWith('units')) return 'units';
-    if (lower.startsWith('mcg')) return 'mcg';
-    if (lower.startsWith('g/')) return 'g';
-    return 'mg';
-  }
-
-  /// Computes cc/hr from bag concentration (bagAmt in mg or units, bagMl in mL).
   double _computeDripCcPerHr({
     required double effectiveRate,
     required String rateUnit,
@@ -266,20 +403,12 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
   }) {
     if (bagAmt <= 0 || bagMl <= 0 || effectiveRate <= 0) return 0.0;
     final lower = rateUnit.toLowerCase();
-    // Convert rate to amount per hour
-    double amtPerHr = effectiveRate;
-    if (lower.endsWith('/min')) {
-      amtPerHr *= 60.0;
-    }
-    // Convert bag amount to match rate mass unit (if rate is mcg and bagAmt is <= 500 mg)
-    double bagAmtInRateUnit = bagAmt;
-    if (lower.startsWith('mcg') && bagAmt <= 500) {
-      bagAmtInRateUnit = bagAmt * 1000.0; // mg -> mcg
-    }
+    double amtPerHr = lower.endsWith('/min') ? effectiveRate * 60.0 : effectiveRate;
+    double bagAmtInRateUnit =
+        (lower.startsWith('mcg') && bagAmt <= 500) ? bagAmt * 1000.0 : bagAmt;
     return (amtPerHr / bagAmtInRateUnit) * bagMl;
   }
 
-  /// Resolves the effective daily cap from maxDailyMg + maxDoseUnit.
   double _resolveEffectiveMaxDaily(CustomMedication med, String maxUnit) {
     final rawMax = med.maxDailyMg;
     if (rawMax <= 0) return 0.0;
@@ -294,14 +423,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
         return _weightKg > 0 ? rawMax * _weightKg : rawMax;
       case 'mg/kg/dose':
         return _weightKg > 0 ? (rawMax * _weightKg) * div : rawMax * div;
-      case 'mg/day':
-      case 'mcg/day':
-      case 'units/day':
-      case 'mcg/min':
-      case 'mcg/kg/min':
-      case 'mcg/hr':
-      case 'mg/hr':
-      case 'units/hr':
       default:
         return rawMax;
     }
@@ -317,7 +438,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
     final massUnit = _baseMassUnit(med.doseUnit);
     final div = med.dividesPerDay > 0 ? med.dividesPerDay : 1;
 
-    // 1. Dual Bolus + Maintenance Infusion (e.g., Unfractionated Heparin)
     if (isBolusInfusion) {
       final isBolusPerKg = med.doseUnit.toLowerCase().contains('/kg');
       final rawBolus = isBolusPerKg
@@ -328,7 +448,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       final finalBolus = bolusExceeded ? bolusCap : rawBolus;
       final bolusVolMl =
           med.stockMg > 0 ? (finalBolus / med.stockMg) * med.stockMl : 0.0;
-
       final bolusValStr =
           _cleanNumber(double.parse(finalBolus.toStringAsFixed(1)));
       final bolusCapNote = bolusExceeded
@@ -386,10 +505,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
           : '';
       final ccLabel =
           ccPerHr > 0 ? ' (${ccPerHr.toStringAsFixed(1)} cc/hr)' : '';
-      final infMaxLabel = infMax > 0
-          ? ' [Max ${_cleanNumber(infMax)} $infMaxUnit]'
-          : '';
-
+      final infMaxLabel =
+          infMax > 0 ? ' [Max ${_cleanNumber(infMax)} $infMaxUnit]' : '';
       final infOrderLine =
           '$displayName Drip$bagLabel: Start at $infValStr $outRateUnit$ccLabel continuous IV infusion$infMaxLabel for $duration';
 
@@ -408,7 +525,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       );
     }
 
-    // 2. Continuous Rate IV Infusions (e.g., Nitroglycerin 5 mcg/min, Max 200 mcg/min)
     if (isRate) {
       final isPerKg = med.doseUnit.toLowerCase().contains('/kg');
       final rawRate = isPerKg
@@ -438,15 +554,13 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
           : '';
       final ccLabel =
           ccPerHr > 0 ? ' (${ccPerHr.toStringAsFixed(1)} cc/hr)' : '';
-      final maxLabel = capVal > 0
-          ? ' [Max ${_cleanNumber(capVal)} $maxUnit]'
-          : '';
+      final maxLabel =
+          capVal > 0 ? ' [Max ${_cleanNumber(capVal)} $maxUnit]' : '';
       final durLabel = duration.isNotEmpty ? ' — $duration' : '';
 
       final headline = ccPerHr > 0
           ? 'Start at $valStr $outRateUnit (${ccPerHr.toStringAsFixed(1)} cc/hr)'
           : 'Start at $valStr $outRateUnit IV Infusion';
-
       final orderLine =
           '$displayName$bagLabel: Start at $valStr $outRateUnit$ccLabel IV infusion$maxLabel$durLabel';
 
@@ -464,7 +578,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       );
     }
 
-    // 3. Flat / Fixed Single-Step Doses (mg/dose, g/dose, mcg/dose, units/dose)
     final isPerKg = med.doseUnit.toLowerCase().contains('/kg');
     final isPerDay = med.doseUnit.toLowerCase().endsWith('/day');
     final effectiveMaxDaily = _resolveEffectiveMaxDaily(med, maxUnit);
@@ -475,14 +588,10 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       final totalDailyVal = singleDoseVal * div;
       final exceedsMax =
           effectiveMaxDaily > 0 && totalDailyVal > effectiveMaxDaily;
-
-      if (exceedsMax) {
-        singleDoseVal = effectiveMaxDaily / div;
-      }
+      if (exceedsMax) singleDoseVal = effectiveMaxDaily / div;
 
       final volumeMlPerDose =
           med.stockMg > 0 ? (singleDoseVal / med.stockMg) * med.stockMl : 0.0;
-
       final cleanVal = (med.doseUnit == 'g/dose' && !exceedsMax)
           ? _cleanNumber(med.doseValue)
           : _cleanNumber(double.parse(singleDoseVal.toStringAsFixed(1)));
@@ -490,15 +599,9 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
           (med.doseUnit == 'g/dose' && !exceedsMax) ? 'g' : massUnit;
       final freqPart =
           med.frequency.trim().isEmpty ? '' : ' ${med.frequency.trim()}';
-
-      final String orderLine;
-      if (isInfusion) {
-        orderLine =
-            '$displayName: $cleanVal $unitShort IV as an infusion to run for $duration$freqPart';
-      } else {
-        orderLine =
-            '$displayName: $cleanVal $unitShort ${med.route.trim()}$freqPart';
-      }
+      final orderLine = isInfusion
+          ? '$displayName: $cleanVal $unitShort IV as an infusion to run for $duration$freqPart'
+          : '$displayName: $cleanVal $unitShort ${med.route.trim()}$freqPart';
 
       return _ComputedMedResult(
         singleDoseValue: singleDoseVal,
@@ -513,7 +616,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       );
     }
 
-    // 4. Weight-Based Intermittent Doses (mg/kg/day, mg/kg/dose, mcg/kg, units/kg)
     final routeLower = med.route.toLowerCase();
     final shortRoute = routeLower.contains('iv') ||
             routeLower.contains('vial') ||
@@ -528,9 +630,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       final totalDailyVal = perDoseVal * div;
       final exceedsMax =
           effectiveMaxDaily > 0 && totalDailyVal > effectiveMaxDaily;
-      if (exceedsMax) {
-        perDoseVal = effectiveMaxDaily / div;
-      }
+      if (exceedsMax) perDoseVal = effectiveMaxDaily / div;
       final volMl =
           med.stockMg > 0 ? (perDoseVal / med.stockMg) * med.stockMl : 0.0;
       final cleanVal =
@@ -567,15 +667,11 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       routeLabel: shortRoute,
     );
 
-    final String orderLine;
-    if (isInfusion) {
-      final freqPart =
-          med.frequency.trim().isEmpty ? '' : ' ${med.frequency.trim()}';
-      orderLine =
-          '$displayName: ${_cleanNumber(double.parse(calc.singleDoseMg.toStringAsFixed(1)))} mg IV as an infusion to run for $duration$freqPart';
-    } else {
-      orderLine = calc.formattedOrderLine;
-    }
+    final freqPart =
+        med.frequency.trim().isEmpty ? '' : ' ${med.frequency.trim()}';
+    final orderLine = isInfusion
+        ? '$displayName: ${_cleanNumber(double.parse(calc.singleDoseMg.toStringAsFixed(1)))} mg IV as an infusion to run for $duration$freqPart'
+        : calc.formattedOrderLine;
 
     return _ComputedMedResult(
       singleDoseValue: calc.singleDoseMg,
@@ -611,7 +707,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
         text: existing != null ? _cleanNumber(existing.stockMl) : '1');
     final maxMgCtrl = TextEditingController(
         text: existing != null ? _cleanNumber(existing.maxDailyMg) : '200');
-
     final infRateCtrl = TextEditingController(
         text: existing != null && _extractInfusionRate(existing) > 0
             ? _cleanNumber(_extractInfusionRate(existing))
@@ -630,7 +725,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
             : '');
     String bagDiluent =
         existing != null ? _extractBagDiluent(existing) : 'D5W';
-
     final contraCtrl = TextEditingController(
         text: existing?.contraindications.join(', ') ?? '');
     final refNotesCtrl = TextEditingController(
@@ -648,9 +742,8 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       'Nebulization',
     ];
 
-    String doseUnit = _doseUnits.contains(existing?.doseUnit)
-        ? existing!.doseUnit
-        : 'mcg/min';
+    String doseUnit =
+        _doseUnits.contains(existing?.doseUnit) ? existing!.doseUnit : 'mcg/min';
     String maxDoseUnit =
         existing != null ? _extractMaxDoseUnit(existing) : 'mcg/min';
     String infRateUnit = existing != null
@@ -674,7 +767,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
           final isTabletCap = routeLower.contains('tablet') ||
               routeLower.contains('capsule') ||
               routeLower == 'po';
-          final needsPerMl = isSyrup;
 
           return AlertDialog(
             title: Text(existing == null
@@ -719,21 +811,18 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                   const SizedBox(height: 8),
                   TextField(
                     controller: routeCtrl,
-                    onChanged: (val) {
-                      setDialogState(() {
-                        if (!val.toLowerCase().contains('syrup') &&
-                            !val.toLowerCase().contains('suspension')) {
-                          stockMlCtrl.text = '1';
-                        }
-                      });
-                    },
+                    onChanged: (val) => setDialogState(() {
+                      if (!val.toLowerCase().contains('syrup') &&
+                          !val.toLowerCase().contains('suspension')) {
+                        stockMlCtrl.text = '1';
+                      }
+                    }),
                     decoration: InputDecoration(
                       labelText: 'Route / Mode of Administration',
                       hintText:
                           'e.g., IV Infusion, IV Bolus + Infusion, IV Push, PO',
                       suffixIcon: routeCtrl.text.isNotEmpty
                           ? IconButton(
-                              tooltip: 'Clear route',
                               icon: const Icon(Icons.clear, size: 18),
                               onPressed: () {
                                 routeCtrl.clear();
@@ -754,189 +843,168 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                         label:
                             Text(preset, style: const TextStyle(fontSize: 11)),
                         selected: selected,
-                        onSelected: (_) {
-                          setDialogState(() {
-                            routeCtrl.text = preset;
-                            if (preset != 'Syrup/Suspension') {
-                              stockMlCtrl.text = '1';
-                            }
-                            if (preset == 'IV Bolus + Infusion') {
-                              doseUnit = 'units/kg';
-                              maxDoseUnit = 'units/dose';
-                            }
-                          });
-                        },
+                        onSelected: (_) => setDialogState(() {
+                          routeCtrl.text = preset;
+                          if (preset != 'Syrup/Suspension') stockMlCtrl.text = '1';
+                          if (preset == 'IV Bolus + Infusion') {
+                            doseUnit = 'units/kg';
+                            maxDoseUnit = 'units/dose';
+                          }
+                        }),
                       );
                     }).toList(),
                   ),
                   const SizedBox(height: 10),
                   if (isBolusInfusion)
-                    const Text(
-                      'STEP 1 — INITIAL / BOLUS DOSE:',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 11.5,
-                          color: ClinicalColors.emergencyRed),
+                    const Text('STEP 1 — INITIAL / BOLUS DOSE:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11.5,
+                            color: ClinicalColors.emergencyRed)),
+                  Row(children: [
+                    Expanded(
+                      child: TextField(
+                        controller: doseCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                            labelText: isBolusInfusion ? 'Bolus Dose' : 'Dose'),
+                      ),
                     ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: doseCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          decoration: InputDecoration(
-                              labelText:
-                                  isBolusInfusion ? 'Bolus Dose' : 'Dose'),
-                        ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: doseUnit,
+                        items: _doseUnits
+                            .map((e) =>
+                                DropdownMenuItem(value: e, child: Text(e)))
+                            .toList(),
+                        onChanged: (v) =>
+                            setDialogState(() => doseUnit = v ?? 'mg/dose'),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: doseUnit,
-                          items: _doseUnits
-                              .map((e) =>
-                                  DropdownMenuItem(value: e, child: Text(e)))
-                              .toList(),
-                          onChanged: (v) =>
-                              setDialogState(() => doseUnit = v ?? 'mg/dose'),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ]),
                   const SizedBox(height: 8),
-                  Row(
-                    children: [
+                  Row(children: [
+                    Expanded(
+                      child: TextField(
+                        controller: maxMgCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: InputDecoration(
+                            labelText:
+                                isBolusInfusion ? 'Bolus Max Dose' : 'Max Dose'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: maxDoseUnit,
+                        items: _maxDoseUnits
+                            .map((e) =>
+                                DropdownMenuItem(value: e, child: Text(e)))
+                            .toList(),
+                        onChanged: (v) =>
+                            setDialogState(() => maxDoseUnit = v ?? 'mg/day'),
+                      ),
+                    ),
+                  ]),
+                  if (isBolusInfusion) ...[
+                    const Divider(height: 18),
+                    const Text('STEP 2 — FOLLOWED BY MAINTENANCE INFUSION:',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11.5,
+                            color: ClinicalColors.normalGreen)),
+                    const SizedBox(height: 6),
+                    Row(children: [
                       Expanded(
                         child: TextField(
-                          controller: maxMgCtrl,
+                          controller: infRateCtrl,
                           keyboardType: const TextInputType.numberWithOptions(
                               decimal: true),
-                          decoration: InputDecoration(
-                              labelText: isBolusInfusion
-                                  ? 'Bolus Max Dose'
-                                  : 'Max Dose'),
+                          decoration:
+                              const InputDecoration(labelText: 'Infusion Rate'),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: maxDoseUnit,
-                          items: _maxDoseUnits
+                          value: infRateUnit,
+                          items: _infusionRateUnits
                               .map((e) =>
                                   DropdownMenuItem(value: e, child: Text(e)))
                               .toList(),
                           onChanged: (v) => setDialogState(
-                              () => maxDoseUnit = v ?? 'mg/day'),
+                              () => infRateUnit = v ?? 'units/kg/hr'),
                         ),
                       ),
-                    ],
-                  ),
-                  if (isBolusInfusion) ...[
-                    const Divider(height: 18),
-                    const Text(
-                      'STEP 2 — FOLLOWED BY MAINTENANCE INFUSION:',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 11.5,
-                          color: ClinicalColors.normalGreen),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: infRateCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            decoration: const InputDecoration(
-                                labelText: 'Infusion Rate'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            value: infRateUnit,
-                            items: _infusionRateUnits
-                                .map((e) =>
-                                    DropdownMenuItem(value: e, child: Text(e)))
-                                .toList(),
-                            onChanged: (v) => setDialogState(
-                                () => infRateUnit = v ?? 'units/kg/hr'),
-                          ),
-                        ),
-                      ],
-                    ),
+                    ]),
                     const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: infMaxCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            decoration: const InputDecoration(
-                                labelText: 'Infusion Max Rate'),
-                          ),
+                    Row(children: [
+                      Expanded(
+                        child: TextField(
+                          controller: infMaxCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                              labelText: 'Infusion Max Rate'),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            value: infMaxUnit,
-                            items: _infusionMaxUnits
-                                .map((e) =>
-                                    DropdownMenuItem(value: e, child: Text(e)))
-                                .toList(),
-                            onChanged: (v) => setDialogState(
-                                () => infMaxUnit = v ?? 'units/hr'),
-                          ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: infMaxUnit,
+                          items: _infusionMaxUnits
+                              .map((e) =>
+                                  DropdownMenuItem(value: e, child: Text(e)))
+                              .toList(),
+                          onChanged: (v) => setDialogState(
+                              () => infMaxUnit = v ?? 'units/hr'),
                         ),
-                      ],
-                    ),
+                      ),
+                    ]),
                   ],
                   if (isInfusion) ...[
                     const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: bagAmtCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            decoration: const InputDecoration(
-                              labelText: 'Bag Drug (mg/units, opt)',
-                              hintText: 'e.g., 10 or 50',
-                            ),
+                    Row(children: [
+                      Expanded(
+                        child: TextField(
+                          controller: bagAmtCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Bag Drug (mg/units, opt)',
+                            hintText: 'e.g., 10 or 50',
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: TextField(
-                            controller: bagMlCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            decoration: const InputDecoration(
-                              labelText: 'Bag Vol (mL, opt)',
-                              hintText: 'e.g., 100 or 250',
-                            ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: bagMlCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Bag Vol (mL, opt)',
+                            hintText: 'e.g., 100 or 250',
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            value: bagDiluent,
-                            items: ['D5W', 'PNSS']
-                                .map((d) =>
-                                    DropdownMenuItem(value: d, child: Text(d)))
-                                .toList(),
-                            onChanged: (v) =>
-                                setDialogState(() => bagDiluent = v ?? 'D5W'),
-                            decoration:
-                                const InputDecoration(labelText: 'Diluent'),
-                          ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: bagDiluent,
+                          items: ['D5W', 'PNSS']
+                              .map((d) =>
+                                  DropdownMenuItem(value: d, child: Text(d)))
+                              .toList(),
+                          onChanged: (v) =>
+                              setDialogState(() => bagDiluent = v ?? 'D5W'),
+                          decoration: const InputDecoration(labelText: 'Diluent'),
                         ),
-                      ],
-                    ),
+                      ),
+                    ]),
                     const SizedBox(height: 8),
                     TextField(
                       controller: durationCtrl,
@@ -947,72 +1015,60 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                     ),
                   ],
                   const SizedBox(height: 8),
-                  Row(
-                    children: [
+                  Row(children: [
+                    Expanded(
+                      child: TextField(
+                        controller: freqCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Frequency (Optional)',
+                          hintText: 'e.g., Continuous, q24hrs, STAT',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: dividesCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration:
+                            const InputDecoration(labelText: 'Doses / Day'),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  if (isInfusion && !isBolusInfusion)
+                    const SizedBox.shrink()
+                  else if (isSyrup)
+                    Row(children: [
                       Expanded(
                         child: TextField(
-                          controller: freqCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Frequency (Optional)',
-                            hintText: 'e.g., Continuous, q24hrs, STAT',
-                          ),
+                          controller: stockMgCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration:
+                              const InputDecoration(labelText: 'Syrup mg'),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: TextField(
-                          controller: dividesCtrl,
-                          keyboardType: TextInputType.number,
+                          controller: stockMlCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
                           decoration:
-                              const InputDecoration(labelText: 'Doses / Day'),
+                              const InputDecoration(labelText: 'Per mL'),
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (isInfusion && !isBolusInfusion)
-                    const SizedBox.shrink()
-                  else if (needsPerMl)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: stockMgCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            decoration: const InputDecoration(
-                                labelText: 'Syrup mg (Required)'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: stockMlCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
-                            decoration: const InputDecoration(
-                                labelText: 'Per mL (Required)'),
-                          ),
-                        ),
-                      ],
-                    )
-                  else if (!isTabletCap)
-                    TextField(
-                      controller: stockMgCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                          labelText: isBolusInfusion
-                              ? 'Bolus Vial Concentration (units/mL or mg/mL)'
-                              : 'Vial / Strength (mg or units)'),
-                    )
+                    ])
                   else
                     TextField(
                       controller: stockMgCtrl,
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                          labelText: 'Tablet / Capsule Strength (mg)'),
+                      decoration: InputDecoration(
+                          labelText: isTabletCap
+                              ? 'Tablet / Capsule Strength (mg)'
+                              : 'Vial / Strength (mg or units)'),
                     ),
                   const SizedBox(height: 8),
                   TextField(
@@ -1040,18 +1096,16 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                   final finalRoute = routeCtrl.text.trim().isEmpty
                       ? 'IV Push'
                       : routeCtrl.text.trim();
-                  if (needsPerMl &&
+                  if (isSyrup &&
                       ((double.tryParse(stockMlCtrl.text.trim()) ?? 0) <= 0)) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                            'Please enter mg and Per mL for Syrup/Suspension.'),
-                        backgroundColor: ClinicalColors.emergencyRed,
-                      ),
-                    );
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content:
+                          Text('Please enter mg and Per mL for Syrup/Suspension.'),
+                      backgroundColor: ClinicalColors.emergencyRed,
+                    ));
                     return;
                   }
-                  final effectiveMl = needsPerMl
+                  final effectiveMl = isSyrup
                       ? (double.tryParse(stockMlCtrl.text.trim()) ?? 5.0)
                       : 1.0;
 
@@ -1125,6 +1179,7 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
       diluentName: _dripDiluent,
     );
 
+    final topTenDrips = _getTopTenMostUsedDrips();
     final filteredMeds = _meds.where((m) {
       if (_ageFilter == 'All') return true;
       return m.ageGroup == _ageFilter || m.ageGroup == 'Both';
@@ -1144,54 +1199,50 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
               border:
                   Border(bottom: BorderSide(color: ClinicalColors.subtleBorder)),
             ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 110,
-                  child: TextField(
-                    controller: _weightCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Weight (kg)',
-                      isDense: true,
-                    ),
+            child: Row(children: [
+              SizedBox(
+                width: 110,
+                child: TextField(
+                  controller: _weightCtrl,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                      labelText: 'Weight (kg)', isDense: true),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: ClinicalColors.normalGreen.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                        color: ClinicalColors.normalGreen.withOpacity(0.4)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                          '4-2-1 Maintenance: ${maintCcHr.toStringAsFixed(1)} cc/hr',
+                          style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: ClinicalColors.normalGreen)),
+                      Text(
+                        '24h Total: ${(maintCcHr * 24).toInt()} mL/day | Bolus (10 mL/kg): ${(_weightKg * 10).toInt()} cc',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      const Text(
+                        'Guardrail: Verify dose, route & AKI/CKD eGFR adjustment before ordering.',
+                        style: TextStyle(
+                            fontSize: 11, fontStyle: FontStyle.italic),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: ClinicalColors.normalGreen.withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                          color: ClinicalColors.normalGreen.withOpacity(0.4)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                            '4-2-1 Maintenance: ${maintCcHr.toStringAsFixed(1)} cc/hr',
-                            style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: ClinicalColors.normalGreen)),
-                        Text(
-                          '24h Total: ${(maintCcHr * 24).toInt()} mL/day | Bolus (10 mL/kg): ${(_weightKg * 10).toInt()} cc',
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                        const Text(
-                          'Guardrail: Verify dose, route & AKI/CKD eGFR adjustment before ordering.',
-                          style: TextStyle(
-                              fontSize: 11, fontStyle: FontStyle.italic),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ]),
           ),
           Expanded(
             child: ListView(
@@ -1209,156 +1260,126 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                                 fontSize: 12.5,
                                 color: ClinicalColors.emergencyRed)),
                         const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            ActionChip(
-                              label: const Text('Norepi 8mg + 92cc PNSS',
-                                  style: TextStyle(fontSize: 11)),
-                              onPressed: () => _applyDripPreset(
-                                  'Norepinephrine (8mg + 92cc PNSS)',
-                                  8,
-                                  100,
-                                  0.15,
-                                  'mcg/kg/min',
-                                  'PNSS'),
-                            ),
-                            ActionChip(
-                              label: const Text('Norepi 4mg + 45cc PNSS',
-                                  style: TextStyle(fontSize: 11)),
-                              onPressed: () => _applyDripPreset(
-                                  'Norepinephrine (4mg + 45cc PNSS)',
-                                  4,
-                                  50,
-                                  0.05,
-                                  'mcg/kg/min',
-                                  'PNSS'),
-                            ),
-                            ActionChip(
-                              label: const Text('NTG 10mg + 90cc PNSS',
-                                  style: TextStyle(fontSize: 11)),
-                              onPressed: () => _applyDripPreset(
-                                  'Nitroglycerine (10mg + 90cc PNSS)',
-                                  10,
-                                  100,
-                                  0.5,
-                                  'mcg/kg/min',
-                                  'PNSS'),
-                            ),
-                            ActionChip(
-                              label: const Text('Octreotide 500mcg/100cc D5W',
-                                  style: TextStyle(fontSize: 11)),
-                              onPressed: () => _applyDripPreset(
-                                  'Octreotide (500mcg + D5W to 100cc)',
-                                  500,
-                                  100,
-                                  25,
-                                  'mcg/hr',
-                                  'D5W'),
-                            ),
-                            ActionChip(
-                              label: const Text('Nicardipine 10mg/100cc PNSS',
-                                  style: TextStyle(fontSize: 11)),
-                              onPressed: () => _applyDripPreset(
-                                  'Nicardipine (10mg + 100cc PNSS)',
-                                  10,
-                                  100,
-                                  5,
-                                  'mg/hr',
-                                  'PNSS'),
-                            ),
-                          ],
+                        DropdownButtonFormField<String>(
+                          value: topTenDrips
+                                  .any((p) => p.id == _selectedPresetId)
+                              ? _selectedPresetId
+                              : null,
+                          isDense: true,
+                          decoration: InputDecoration(
+                            labelText: topTenDrips.isEmpty
+                                ? 'Top 10 Most Used IV Drips (Add IV infusions in Med Bank)'
+                                : 'Top 10 Most Used IV Drips (Sorted by Frequency)',
+                            isDense: true,
+                          ),
+                          items: topTenDrips
+                              .map((p) => DropdownMenuItem<String>(
+                                    value: p.id,
+                                    child: Text(p.label,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 12)),
+                                  ))
+                              .toList(),
+                          onChanged: (val) {
+                            if (val == null) return;
+                            final match = topTenDrips
+                                .where((p) => p.id == val)
+                                .firstOrNull;
+                            if (match != null) _applyDripPreset(match);
+                          },
                         ),
                         const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: TextField(
-                                controller: _dripDrugCtrl,
-                                onChanged: (_) => setState(() {}),
-                                decoration: const InputDecoration(
-                                    labelText: 'Drip Mix', isDense: true),
-                              ),
+                        Row(children: [
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller: _dripDrugCtrl,
+                              onChanged: (_) =>
+                                  setState(() => _selectedPresetId = null),
+                              decoration: const InputDecoration(
+                                  labelText: 'Drip Mix', isDense: true),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextField(
-                                controller: _dripDoseCtrl,
-                                keyboardType: TextInputType.number,
-                                onChanged: (_) => setState(() {}),
-                                decoration: const InputDecoration(
-                                    labelText: 'Dose', isDense: true),
-                              ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _dripDoseCtrl,
+                              keyboardType: TextInputType.number,
+                              onChanged: (_) => setState(() {}),
+                              decoration: const InputDecoration(
+                                  labelText: 'Dose', isDense: true),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                value: _dripUnit,
-                                isDense: true,
-                                items: [
-                                  'mcg/kg/min',
-                                  'mcg/min',
-                                  'mcg/hr',
-                                  'mg/hr',
-                                  'Units/hr'
-                                ]
-                                    .map((u) => DropdownMenuItem(
-                                        value: u,
-                                        child: Text(u,
-                                            style:
-                                                const TextStyle(fontSize: 11))))
-                                    .toList(),
-                                onChanged: (v) =>
-                                    setState(() => _dripUnit = v ?? 'mcg/kg/min'),
-                              ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: _dripUnit,
+                              isDense: true,
+                              items: [
+                                'mcg/kg/min',
+                                'mcg/min',
+                                'mcg/hr',
+                                'mg/hr',
+                                'Units/hr'
+                              ]
+                                  .map((u) => DropdownMenuItem(
+                                      value: u,
+                                      child: Text(u,
+                                          style:
+                                              const TextStyle(fontSize: 11))))
+                                  .toList(),
+                              onChanged: (v) =>
+                                  setState(() => _dripUnit = v ?? 'mcg/kg/min'),
                             ),
-                          ],
-                        ),
+                          ),
+                        ]),
                         const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _dripBagMgCtrl,
-                                keyboardType: TextInputType.number,
-                                onChanged: (_) => setState(() {}),
-                                decoration: const InputDecoration(
-                                    labelText: 'Drug in Bag', isDense: true),
-                              ),
+                        Row(children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _dripBagMgCtrl,
+                              keyboardType: TextInputType.number,
+                              onChanged: (_) =>
+                                  setState(() => _selectedPresetId = null),
+                              decoration: const InputDecoration(
+                                  labelText: 'Drug in Bag', isDense: true),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextField(
-                                controller: _dripBagMlCtrl,
-                                keyboardType: TextInputType.number,
-                                onChanged: (_) => setState(() {}),
-                                decoration: const InputDecoration(
-                                    labelText: 'Total Vol (mL)', isDense: true),
-                              ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _dripBagMlCtrl,
+                              keyboardType: TextInputType.number,
+                              onChanged: (_) =>
+                                  setState(() => _selectedPresetId = null),
+                              decoration: const InputDecoration(
+                                  labelText: 'Total Vol (mL)', isDense: true),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: DropdownButtonFormField<String>(
-                                value: _dripDiluent,
-                                isDense: true,
-                                items: ['PNSS', 'D5W']
-                                    .map((d) => DropdownMenuItem(
-                                        value: d, child: Text(d)))
-                                    .toList(),
-                                onChanged: (v) =>
-                                    setState(() => _dripDiluent = v ?? 'PNSS'),
-                              ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: _dripDiluent,
+                              isDense: true,
+                              items: ['PNSS', 'D5W']
+                                  .map((d) => DropdownMenuItem(
+                                      value: d, child: Text(d)))
+                                  .toList(),
+                              onChanged: (v) => setState(() {
+                                _dripDiluent = v ?? 'PNSS';
+                                _selectedPresetId = null;
+                              }),
+                              decoration:
+                                  const InputDecoration(labelText: 'Diluent'),
                             ),
-                          ],
-                        ),
+                          ),
+                        ]),
                         const SizedBox(height: 10),
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: ClinicalColors.emergencyRed
-                                .withOpacity(0.07),
+                            color:
+                                ClinicalColors.emergencyRed.withOpacity(0.07),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Row(
@@ -1386,9 +1407,14 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                                   backgroundColor: ClinicalColors.emergencyRed,
                                   foregroundColor: Colors.white,
                                 ),
-                                onPressed: () => widget.onInsertOrderLine(
-                                    dripRes.formattedOrderLine,
-                                    isEmergency: true),
+                                onPressed: () {
+                                  final activeKey = _selectedPresetId ??
+                                      _dripDrugCtrl.text.trim().toLowerCase();
+                                  _recordDripUsage(activeKey);
+                                  widget.onInsertOrderLine(
+                                      dripRes.formattedOrderLine,
+                                      isEmergency: true);
+                                },
                                 icon: const Icon(Icons.add_task, size: 16),
                                 label: const Text('Insert STAT'),
                               ),
@@ -1419,11 +1445,9 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                   (med) {
                     final displayName = _formatMedDisplayName(med);
                     final calc = _computeMedicationDose(med, displayName);
-
                     final accentColor = med.isEmergency
                         ? ClinicalColors.emergencyRed
                         : ClinicalColors.normalGreen;
-
                     final routeLower = med.route.toLowerCase();
                     final isSyrup = routeLower.contains('syrup') ||
                         routeLower.contains('suspension');
@@ -1431,13 +1455,11 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                         routeLower.contains('capsule') ||
                         routeLower == 'po';
 
-                    final stockSummary = calc.isBolusInfusion
+                    final stockSummary = calc.isBolusInfusion || calc.isInfusion
                         ? 'Duration: ${calc.infusionDuration}'
-                        : calc.isInfusion
-                            ? 'Duration: ${calc.infusionDuration}'
-                            : (isSyrup
-                                ? 'Stock: ${med.stockMg} mg / ${med.stockMl} mL'
-                                : 'Stock: ${med.stockMg} ${calc.massUnit} (${med.route})');
+                        : (isSyrup
+                            ? 'Stock: ${med.stockMg} mg / ${med.stockMl} mL'
+                            : 'Stock: ${med.stockMg} ${calc.massUnit} (${med.route})');
 
                     final doseBadgeText =
                         (med.doseUnit == 'mg/dose' || med.doseUnit == 'g/dose')
@@ -1447,7 +1469,6 @@ class _DoseCalculatorScreenState extends State<DoseCalculatorScreen> {
                     final maxSummary = med.maxDailyMg > 0
                         ? ' • Max: ${_cleanNumber(med.maxDailyMg)} ${calc.maxUnit}'
                         : '';
-
                     final cleanNotes = _extractCleanNotes(med);
 
                     final String actionSummary;

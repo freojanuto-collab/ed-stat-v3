@@ -5,11 +5,11 @@ import '../services/local_db_service.dart';
 import '../theme/app_theme.dart';
 
 class ManualOrderBuilderScreen extends StatefulWidget {
-  final DoctorOrderSet initialOrderSet;
+  final DoctorOrderSet? initialOrderSet;
 
   const ManualOrderBuilderScreen({
     super.key,
-    required this.initialOrderSet,
+    this.initialOrderSet,
   });
 
   @override
@@ -125,7 +125,15 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   @override
   void initState() {
     super.initState();
-    _draft = widget.initialOrderSet.copyWith();
+    _draft = (widget.initialOrderSet ??
+            DoctorOrderSet(
+              id: 'manual_new',
+              title: 'Manual Doctors Order',
+              workingImpression: '',
+              triageCategory: 'Yellow',
+              isEmergency: false,
+            ))
+        .copyWith();
 
     _impressionCtrl = TextEditingController(text: _draft.workingImpression);
     _coMgmtCtrl = TextEditingController(text: _draft.coManagement);
