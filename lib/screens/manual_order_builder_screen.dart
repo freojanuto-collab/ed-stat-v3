@@ -134,6 +134,32 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
       triageCategory: 'Yellow',
       isEmergency: false,
       updatedAt: nowIso,
+      primarySurvey: {
+        'airway': '',
+        'breathing': '',
+        'circulation': '',
+        'disability': '',
+        'exposure': '',
+      },
+      secondarySurvey: {
+        'symptoms': '',
+        'allergies': 'NKDA',
+        'medications': '',
+        'past_history': '',
+        'last_meal': '',
+        'events': '',
+      },
+      admission: {
+        'room': 'ER / CCU',
+        'disposition': 'Admit',
+        'service': '',
+      },
+      nursing: {
+        'o2_support': '',
+        'vitals': '',
+        'diet': '',
+        'activity': '',
+      },
     );
     _draft = (widget.initialOrderSet ?? fallback).copyWith();
 
