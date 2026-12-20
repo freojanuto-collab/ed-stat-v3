@@ -112,49 +112,74 @@ class DoctorOrderSet {
     );
   }
 
+  static String _asString(dynamic value, {String fallback = ''}) {
+    if (value == null) return fallback;
+    if (value is List) {
+      final parts = value
+          .map((e) => e?.toString().trim() ?? '')
+          .where((e) => e.isNotEmpty)
+          .toList();
+      return parts.isEmpty ? fallback : parts.join(', ');
+    }
+    final text = value.toString();
+    return text.isEmpty ? fallback : text;
+  }
+
+  static Map<String, String> _asStringMap(
+    dynamic raw, {
+    Map<String, String> fallback = const {},
+  }) {
+    if (raw is! Map) return Map<String, String>.from(fallback);
+    return raw.map(
+      (key, value) => MapEntry(key.toString(), _asString(value)),
+    );
+  }
+
   factory DoctorOrderSet.fromJson(Map<String, dynamic> json) {
     final rawSec = json['secondary_survey'];
-    Map<String, String> secMap;
-    if (rawSec is Map) {
-      secMap = Map<String, String>.from(rawSec);
-    } else {
-      secMap = {
-        'symptoms': rawSec?.toString() ?? '',
-        'allergies': 'NKDA',
-        'medications': '',
-        'past_history': '',
-        'last_meal': '',
-        'events': '',
-      };
-    }
+    final secMap = rawSec is Map
+        ? _asStringMap(rawSec)
+        : <String, String>{
+            'symptoms': _asString(rawSec),
+            'allergies': 'NKDA',
+            'medications': '',
+            'past_history': '',
+            'last_meal': '',
+            'events': '',
+          };
 
     return DoctorOrderSet(
-      id: json['id'] ?? '',
-      title: json['title'] ?? 'Untitled Order Set',
-      category: json['category'] ?? 'Emergency',
+      id: _asString(json['id']),
+      title: _asString(json['title'], fallback: 'Untitled Order Set'),
+      category: _asString(json['category'], fallback: 'Emergency'),
       isEmergency: json['is_emergency'] ?? true,
-      updatedAt: json['updated_at'] ?? DateTime.now().toUtc().toIso8601String(),
-      triageCategory: json['triage_category'] ??
-          ((json['is_emergency'] ?? true) ? 'Red' : 'Green'),
+      updatedAt: _asString(
+        json['updated_at'],
+        fallback: DateTime.now().toUtc().toIso8601String(),
+      ),
+      triageCategory: _asString(
+        json['triage_category'],
+        fallback: (json['is_emergency'] ?? true) ? 'Red' : 'Green',
+      ),
       highRiskRedSigns: List<String>.from(json['high_risk_red_signs'] ?? []),
-      primarySurvey: Map<String, String>.from(json['primary_survey'] ?? {}),
+      primarySurvey: _asStringMap(json['primary_survey']),
       secondarySurvey: secMap,
-      workingImpression: json['working_impression'] ?? '',
-      coManagement: json['co_management'] ?? '',
-      admission: Map<String, String>.from(json['admission'] ?? {}),
-      nursing: Map<String, String>.from(json['nursing'] ?? {}),
+      workingImpression: _asString(json['working_impression']),
+      coManagement: _asString(json['co_management']),
+      admission: _asStringMap(json['admission']),
+      nursing: _asStringMap(json['nursing']),
       ivFluids: List<String>.from(json['iv_fluids'] ?? []),
       labsSelected: List<String>.from(json['labs_selected'] ?? []),
       statMedications: List<String>.from(json['stat_medications'] ?? []),
       maintenanceMedications:
           List<String>.from(json['maintenance_medications'] ?? []),
       specialOrders: List<String>.from(json['special_orders'] ?? []),
-      reassessmentNote: json['reassessment_note'] ?? '',
-      wof: json['wof'] ?? '',
-      referrals: json['referrals'] ?? '',
+      reassessmentNote: _asString(json['reassessment_note']),
+      wof: _asString(json['wof']),
+      referrals: _asString(json['referrals']),
       attendingInformedChecked: json['attending_informed_checked'] ?? false,
-      attendingInformedName: json['attending_informed_name'] ?? '',
-      attendingInformedTime: json['attending_informed_time'] ?? '',
+      attendingInformedName: _asString(json['attending_informed_name']),
+      attendingInformedTime: _asString(json['attending_informed_time']),
     );
   }
 
