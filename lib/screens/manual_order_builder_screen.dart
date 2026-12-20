@@ -1263,3 +1263,16 @@ class _BuilderCard extends StatelessWidget {
     );
   }
 }
+TextEditingController _textCtrl(Object? value, {String fallback = ''}) {
+  if (value == null) return TextEditingController(text: fallback);
+  if (value is List) {
+    final items = <String>[];
+    for (final e in value) {
+      final s = '$e'.trim();
+      if (s.isNotEmpty) items.add(s);
+    }
+    return TextEditingController(text: items.isEmpty ? fallback : items.join(', '));
+  }
+  final s = '$value';
+  return TextEditingController(text: s.isEmpty ? fallback : s);
+}
