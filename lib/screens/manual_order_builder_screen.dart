@@ -1276,3 +1276,32 @@ TextEditingController _textCtrl(Object? value, {String fallback = ''}) {
   final s = '$value';
   return TextEditingController(text: s.isEmpty ? fallback : s);
 }
+final primary = Map<String, dynamic>.from(_draft.primarySurvey);
+final secondary = Map<String, dynamic>.from(_draft.secondarySurvey);
+final admission = Map<String, dynamic>.from(_draft.admission);
+final nursing = Map<String, dynamic>.from(_draft.nursing);
+
+_impressionCtrl = _textCtrl(_draft.workingImpression);
+_coMgmtCtrl = _textCtrl(_draft.coManagement);
+_airwayCtrl = _textCtrl(primary['airway']);
+_breathingCtrl = _textCtrl(primary['breathing']);
+_circulationCtrl = _textCtrl(primary['circulation']);
+_disabilityCtrl = _textCtrl(primary['disability']);
+_exposureCtrl = _textCtrl(primary['exposure']);
+
+_symptomsCtrl = _textCtrl(secondary['symptoms']);
+_allergiesCtrl = _textCtrl(secondary['allergies'], fallback: 'NKDA');
+_medicationsCtrl = _textCtrl(secondary['medications']);
+_pastHistoryCtrl = _textCtrl(secondary['past_history']);
+_lastMealCtrl = _textCtrl(secondary['last_meal']);
+_eventsCtrl = _textCtrl(secondary['events']);
+
+_roomCtrl = _textCtrl(admission['room']);
+_dispositionCtrl = _textCtrl(admission['disposition'], fallback: 'Admit');
+_serviceCtrl = _textCtrl(admission['service']);
+
+_o2SupportCtrl = _textCtrl(nursing['o2_support']);
+_vitalsCtrl = _textCtrl(nursing['vitals']);
+_dietCtrl = _textCtrl(nursing['diet']);
+_activityCtrl = _textCtrl(nursing['activity']);
+_wofCtrl = _textCtrl(_draft.wof);
