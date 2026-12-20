@@ -26,6 +26,8 @@ class ActivePatientScreen extends StatefulWidget {
   State<ActivePatientScreen> createState() => _ActivePatientScreenState();
 }
 
+enum _LabUnit { laboratory, radiology, respiratory }
+
 class _ActivePatientScreenState extends State<ActivePatientScreen>
     with WidgetsBindingObserver {
   final _facilityCtrl = TextEditingController(text: 'DOCTORS ORDER');
@@ -331,6 +333,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
   List<String> _buildFormattedMedOrderLines(CustomMedication med,
       {double? overrideWeight}) {
+    final pdfOverride = _getMedMetaTag(med, 'pdf_override:');
+    if (pdfOverride.isNotEmpty) return [pdfOverride];
+
     final name = _formatMedDisplayTitle(med);
     final cleanVal = _cleanNumber(med.doseValue);
     final unitLower = med.doseUnit.trim().toLowerCase();
@@ -482,6 +487,30 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim()
     ];
+  }
+
+  _LabUnit _classifyLabUnit(String item) {
+    final s = item.trim().toUpperCase();
+    if (s.contains('ABG') || s.contains('VBG') || s.contains('BLOOD GAS')) {
+      return _LabUnit.respiratory;
+    }
+    if (s.contains('ECG') ||
+        s.contains('CHEST') ||
+        s.contains('X-RAY') ||
+        s.contains('XRAY') ||
+        s.contains('CT') ||
+        s.contains('MRI') ||
+        s.contains('UTZ') ||
+        s.contains('ULTRASOUND') ||
+        s.contains('POCUS') ||
+        s.contains('PELVIS') ||
+        s.contains('CRANIUM') ||
+        s.contains('DOPPLER') ||
+        s.contains('ECHO') ||
+        s.contains('ANGIO')) {
+      return _LabUnit.radiology;
+    }
+    return _LabUnit.laboratory;
   }
 
   Future<void> _loadMedBank() async {
@@ -1650,6 +1679,52 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     );
   }
 
+  Widget _buildGroupedLabsSection(DoctorOrderSet o) {
+    List<String> byUnit(_LabUnit u) =>
+        o.labsSelected.where((lab) => _classifyLabUnit(lab) == u).toList();
+
+    Widget buildUnitChips(String heading, List<String> items) {
+      if (items.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(heading,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11.5,
+                    color: ClinicalColors.inkPrimary)),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: items
+                  .map((lab) => InputChip(
+                        label: Text(lab, style: const TextStyle(fontSize: 12)),
+                        onDeleted: () {
+                          final updated = o.copyWith();
+                          updated.labsSelected.remove(lab);
+                          widget.onOrderUpdated(updated);
+                        },
+                      ))
+                  .toList(),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        buildUnitChips('1. Laboratory Unit', byUnit(_LabUnit.laboratory)),
+        buildUnitChips('2. Radiology Unit', byUnit(_LabUnit.radiology)),
+        buildUnitChips('3. Respiratory Unit', byUnit(_LabUnit.respiratory)),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final o = widget.orderSet;
@@ -1913,7 +1988,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
             padding: const EdgeInsets.all(12),
             children: [
               _MinimalSectionCard(
-                title: 'MEDICATION GUARDRAILS (DOSE, ROUTE, WEIGHT & AKI/CKD eGFR)',
+                title:
+                    'MEDICATION GUARDRAILS (DOSE, ROUTE, WEIGHT & AKI/CKD eGFR)',
                 accent: liveAlerts.isEmpty
                     ? ClinicalColors.normalGreen
                     : ClinicalColors.emergencyRed,
@@ -2189,22 +2265,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                           onPressed: _addManualLabOrImaging,
                           child: const Text('+ Add Lab')),
                     ]),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: o.labsSelected
-                          .map((lab) => InputChip(
-                                label: Text(lab,
-                                    style: const TextStyle(fontSize: 12)),
-                                onDeleted: () {
-                                  final updated = o.copyWith();
-                                  updated.labsSelected.remove(lab);
-                                  widget.onOrderUpdated(updated);
-                                },
-                              ))
-                          .toList(),
-                    ),
+                    _buildGroupedLabsSection(o),
                   ],
                 ),
               ),
