@@ -1,0 +1,240 @@
+import 'package:flutter/material.dart';
+import '../models/medication_model.dart';
+import '../models/order_set_model.dart';
+import '../services/local_db_service.dart';
+import '../theme/app_theme.dart';
+
+class ManualOrderBuilderScreen extends StatefulWidget {
+  final DoctorOrderSet? initialOrderSet;
+  const ManualOrderBuilderScreen({super.key, this.initialOrderSet});
+  @override
+  State<ManualOrderBuilderScreen> createState() => _ManualOrderBuilderScreenState();
+}
+
+enum _LabUnit { laboratory, radiology, respiratory }
+
+class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
+  late DoctorOrderSet _draft;
+  late TextEditingController _impressionCtrl, _coMgmtCtrl, _airwayCtrl, _breathingCtrl, _circulationCtrl, _disabilityCtrl, _exposureCtrl;
+  late TextEditingController _symptomsCtrl, _allergiesCtrl, _medicationsCtrl, _pastHistoryCtrl, _lastMealCtrl, _eventsCtrl;
+  late TextEditingController _roomCtrl, _dispositionCtrl, _serviceCtrl;
+  late TextEditingController _o2SupportCtrl, _vitalsCtrl, _dietCtrl, _activityCtrl;
+  final _customLabCtrl = TextEditingController();
+  final _statSearchCtrl = TextEditingController();
+  final _statSearchFocus = FocusNode();
+  final _statManualCtrl = TextEditingController();
+  final _maintSearchCtrl = TextEditingController();
+  final _maintSearchFocus = FocusNode();
+  final _maintManualCtrl = TextEditingController();
+  final _ivFluidManualCtrl = TextEditingController();
+  final _specialOrderCtrl = TextEditingController();
+  late TextEditingController _wofCtrl;
+  List<CustomMedication> _medBank = [];
+
+  static const _commonLabs = [
+    'CBC, PLATELET COUNT', 'BLOOD TYPING', 'TROP I', 'S. CREATININE', 'S. BUN',
+    'PRO-BNP', 'CBG', 'S. ELECTROLYTES (NA, K, CL)', 'S. MG, ICAL', 'PT/PTT',
+    'ALT/AST', 'ALKA PHOS', 'BILIRUBIN', 'ALBUMIN', 'URINALYSIS', 'PREGNANCY TEST',
+    'STOOL EXAM', 'BLOOD CULTURE & SENSITIVITY', '12 ECG', 'CHEST AP', 'POCUS',
+    'UTZ WHOLE ABDOMEN', 'PELVIS AP', 'CRANIUM PLAIN CT', 'ABG / VBG',
+  ];
+  static const _o2Options = ['Room Air (O2 ONLY if SpO2 < 94%)', 'O2 via Nasal Cannula 2-4 LPM', 'O2 via Face Mask 6-10 LPM', 'O2 via NRBM 10-15 LPM', 'CPAP (FiO2 60%, PEEP 7 cmH2O)', 'BiPAP (IPAP 12 / EPAP 6)', 'Mechanical Ventilator (AC/VC)'];
+  static const _vitalsOptions = ['Hook to Cardiac Monitor', 'Continuous Pulse Oximetry', 'Vitals Q15 min', 'Vitals Q30 min', 'Vitals Q1 hr', 'Vitals Q4 hrs', 'Strict Hourly I&O', 'I&O Qshift'];
+  static const _dietOptions = ['NPO', 'NPO except medications', 'DAT (Diet as Tolerated)', 'Low Salt, Low Fat Diet', 'Soft / Non-irritating Diet', 'Diabetic Diet'];
+
+  @override
+  void initState() {
+    super.initState();
+    final fallback = DoctorOrderSet(
+      id: 'manual_new',
+      category: 'General',
+      title: 'Manual Doctors Order',
+      workingImpression: '',
+      triageCategory: 'Yellow',
+      isEmergency: false,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    _draft = (widget.initialOrderSet ?? fallback).copyWith();
+    _impressionCtrl = TextEditingController(text: _draft.workingImpression);
+    _coMgmtCtrl = TextEditingController(text: _draft.coManagement);
+    _airwayCtrl = TextEditingController(text: _draft.primarySurvey['airway'] ?? '');
+    _breathingCtrl = TextEditingController(text: _draft.primarySurvey['breathing'] ?? '');
+    _circulationCtrl = TextEditingController(text: _draft.primarySurvey['circulation'] ?? '');
+    _disabilityCtrl = TextEditingController(text: _draft.primarySurvey['disability'] ?? '');
+    _exposureCtrl = TextEditingController(text: _draft.primarySurvey['exposure'] ?? '');
+    _symptomsCtrl = TextEditingController(text: _draft.secondarySurvey['symptoms'] ?? '');
+    _allergiesCtrl = TextEditingController(text: _draft.secondarySurvey['allergies'] ?? 'NKDA');
+    _medicationsCtrl = TextEditingController(text: _draft.secondarySurvey['medications'] ?? '');
+    _pastHistoryCtrl = TextEditingController(text: _draft.secondarySurvey['past_history'] ?? '');
+    _lastMealCtrl = TextEditingController(text: _draft.secondarySurvey['last_meal'] ?? '');
+    _eventsCtrl = TextEditingController(text: _draft.secondarySurvey['events'] ?? '');
+    _roomCtrl = TextEditingController(text: _draft.admission['room'] ?? '');
+    _dispositionCtrl = TextEditingController(text: _draft.admission['disposition'] ?? 'Admit');
+    _serviceCtrl = TextEditingController(text: _draft.admission['service'] ?? '');
+    _o2SupportCtrl = TextEditingController(text: _draft.nursing['o2_support'] ?? '');
+    _vitalsCtrl = TextEditingController(text: _draft.nursing['vitals'] ?? '');
+    _dietCtrl = TextEditingController(text: _draft.nursing['diet'] ?? '');
+    _activityCtrl = TextEditingController(text: _draft.nursing['activity'] ?? '');
+    _wofCtrl = TextEditingController(text: _draft.wof);
+    _loadMedBank();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_impressionCtrl, _coMgmtCtrl, _airwayCtrl, _breathingCtrl, _circulationCtrl, _disabilityCtrl, _exposureCtrl, _symptomsCtrl, _allergiesCtrl, _medicationsCtrl, _pastHistoryCtrl, _lastMealCtrl, _eventsCtrl, _roomCtrl, _dispositionCtrl, _serviceCtrl, _o2SupportCtrl, _vitalsCtrl, _dietCtrl, _activityCtrl, _customLabCtrl, _statSearchCtrl, _statManualCtrl, _maintSearchCtrl, _maintManualCtrl, _ivFluidManualCtrl, _specialOrderCtrl, _wofCtrl]) {
+      c.dispose();
+    }
+    _statSearchFocus.dispose();
+    _maintSearchFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadMedBank() async {
+    final bank = await LocalDbService.getMedications();
+    if (!mounted) return;
+    final seen = <String>{};
+    final dedup = <CustomMedication>[];
+    for (final m in bank) {
+      final key = '${m.genericName.trim().toLowerCase()}|${m.brandName.trim().toLowerCase()}|${m.doseValue}|${m.doseUnit.trim().toLowerCase()}|${m.route.trim().toLowerCase()}|${m.frequency.trim().toLowerCase()}';
+      if (seen.add(key)) dedup.add(m);
+    }
+    setState(() => _medBank = dedup);
+  }
+
+  _LabUnit _classifyLabUnit(String item) {
+    final s = item.trim().toUpperCase();
+    if (s.contains('ABG') || s.contains('VBG') || s.contains('BLOOD GAS')) return _LabUnit.respiratory;
+    if (s.contains('ECG') || s.contains('CHEST') || s.contains('X-RAY') || s.contains('XRAY') || s.contains('CT') || s.contains('MRI') || s.contains('UTZ') || s.contains('ULTRASOUND') || s.contains('POCUS') || s.contains('PELVIS') || s.contains('CRANIUM') || s.contains('DOPPLER') || s.contains('ECHO') || s.contains('ANGIO')) return _LabUnit.radiology;
+    return _LabUnit.laboratory;
+  }
+
+  String _cleanNumber(double v) => v % 1 == 0 ? v.toInt().toString() : v.toString();
+  String _getMetaTag(CustomMedication med, String prefix) {
+    for (final seg in med.notes.split('|')) {
+      final s = seg.trim();
+      if (s.toLowerCase().startsWith(prefix.toLowerCase())) return s.substring(prefix.length).trim();
+    }
+    return '';
+  }
+  String _displayTitle(CustomMedication m) => m.brandName.trim().isEmpty ? m.genericName.trim() : '${m.genericName.trim()} (${m.brandName.trim()})';
+  String _formatBankLine(CustomMedication med) {
+    final ov = _getMetaTag(med, 'pdf_override:');
+    if (ov.isNotEmpty) return ov;
+    final name = _displayTitle(med);
+    final val = _cleanNumber(med.doseValue);
+    final freq = med.frequency.trim().isEmpty ? '' : ' ${med.frequency.trim()}';
+    final hold = _getMetaTag(med, 'hold:');
+    final holdSuffix = hold.isEmpty ? '' : '; Hold $hold';
+    return '$name: $val ${med.doseUnit} ${med.route.trim()}$freq$holdSuffix'.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  void _addFromBank(CustomMedication med, {required bool isStat}) {
+    final line = _formatBankLine(med);
+    setState(() {
+      if (isStat) { _draft.statMedications.add(line); _statSearchCtrl.clear(); _statSearchFocus.unfocus(); }
+      else { _draft.maintenanceMedications.add(line); _maintSearchCtrl.clear(); _maintSearchFocus.unfocus(); }
+    });
+  }
+
+  void _toggleVitals(String opt, bool sel) {
+    final parts = _vitalsCtrl.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    if (sel) { if (!parts.any((p) => p.toLowerCase() == opt.toLowerCase())) parts.add(opt); }
+    else { parts.removeWhere((p) => p.toLowerCase() == opt.toLowerCase()); }
+    setState(() => _vitalsCtrl.text = parts.join(', '));
+  }
+
+  void _saveAndClose() {
+    final u = _draft.copyWith(workingImpression: _impressionCtrl.text.trim(), coManagement: _coMgmtCtrl.text.trim(), wof: _wofCtrl.text.trim());
+    u.primarySurvey['airway'] = _airwayCtrl.text.trim();
+    u.primarySurvey['breathing'] = _breathingCtrl.text.trim();
+    u.primarySurvey['circulation'] = _circulationCtrl.text.trim();
+    u.primarySurvey['disability'] = _disabilityCtrl.text.trim();
+    u.primarySurvey['exposure'] = _exposureCtrl.text.trim();
+    u.secondarySurvey['symptoms'] = _symptomsCtrl.text.trim();
+    u.secondarySurvey['allergies'] = _allergiesCtrl.text.trim();
+    u.secondarySurvey['medications'] = _medicationsCtrl.text.trim();
+    u.secondarySurvey['past_history'] = _pastHistoryCtrl.text.trim();
+    u.secondarySurvey['last_meal'] = _lastMealCtrl.text.trim();
+    u.secondarySurvey['events'] = _eventsCtrl.text.trim();
+    u.admission['room'] = _roomCtrl.text.trim();
+    u.admission['disposition'] = _dispositionCtrl.text.trim();
+    u.admission['service'] = _serviceCtrl.text.trim();
+    u.nursing['o2_support'] = _o2SupportCtrl.text.trim();
+    u.nursing['vitals'] = _vitalsCtrl.text.trim();
+    u.nursing['diet'] = _dietCtrl.text.trim();
+    u.nursing['activity'] = _activityCtrl.text.trim();
+    Navigator.pop(context, u);
+  }
+
+  Widget _bankField(TextEditingController ctrl, FocusNode focus, String hint, String tag, Color col, void Function(CustomMedication) onSel) {
+    if (_medBank.isEmpty) return const Text('Medication Bank is empty.', style: TextStyle(fontSize: 12));
+    return RawAutocomplete<CustomMedication>(
+      textEditingController: ctrl, focusNode: focus, displayStringForOption: _displayTitle,
+      optionsBuilder: (v) { final q = v.text.trim().toLowerCase(); return q.isEmpty ? const Iterable.empty() : _medBank.where((m) => m.genericName.toLowerCase().contains(q) || m.brandName.toLowerCase().contains(q)); },
+      onSelected: onSel,
+      fieldViewBuilder: (ctx, c, f, _) => TextField(controller: c, focusNode: f, onChanged: (_) => setState(() {}), decoration: InputDecoration(hintText: '$hint (${_medBank.length} loaded)...', prefixIcon: const Icon(Icons.search, size: 19), isDense: true)),
+      optionsViewBuilder: (ctx, onS, opts) => Align(alignment: Alignment.topLeft, child: Material(elevation: 4, borderRadius: BorderRadius.circular(8), child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 220, maxWidth: 480), child: ListView.builder(shrinkWrap: true, itemCount: opts.length, itemBuilder: (ctx, i) { final m = opts.elementAt(i); return ListTile(dense: true, title: Text(_displayTitle(m)), trailing: Text(tag, style: TextStyle(color: col, fontWeight: FontWeight.w700, fontSize: 11)), onTap: () => onS(m)); })))),
+    );
+  }
+
+  Widget _medBlock(String title, Color col, List<String> items, TextEditingController sCtrl, FocusNode sFocus, String sHint, String tag, void Function(CustomMedication) onSel, TextEditingController mCtrl, String mHint, VoidCallback onAdd, void Function(int) onDel) => Container(
+    margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: ClinicalColors.subtleBorder)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: col)),
+      const SizedBox(height: 8),
+      _bankField(sCtrl, sFocus, sHint, tag, col, onSel),
+      const SizedBox(height: 8),
+      Row(children: [Expanded(child: TextField(controller: mCtrl, decoration: InputDecoration(hintText: mHint, isDense: true))), const SizedBox(width: 8), FilledButton(style: FilledButton.styleFrom(backgroundColor: col, foregroundColor: Colors.white), onPressed: onAdd, child: const Text('+ Add'))]),
+      ...items.asMap().entries.map((e) => Row(children: [Expanded(child: Text('• ${e.value}')), IconButton(icon: const Icon(Icons.close, size: 15), onPressed: () => onDel(e.key))])),
+    ]),
+  );
+
+  Widget _labsCard() {
+    final all = <String>{..._commonLabs, ..._draft.labsSelected}.toList();
+    Widget grp(String h, _LabUnit u) {
+      final list = all.where((l) => _classifyLabUnit(l) == u).toList();
+      return Padding(padding: const EdgeInsets.only(top: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(h, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: list.map((lab) {
+          final sel = _draft.labsSelected.contains(lab);
+          return FilterChip(label: Text(lab, style: TextStyle(fontSize: 11.5, color: sel ? Colors.white : Colors.black87)), selected: sel, selectedColor: ClinicalColors.normalGreen, checkmarkColor: Colors.white, onSelected: (v) => setState(() => v ? _draft.labsSelected.add(lab) : _draft.labsSelected.remove(lab)));
+        }).toList()),
+      ]));
+    }
+    return _Card(title: '4. LABORATORY & IMAGING', accent: ClinicalColors.normalGreen, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [Expanded(child: TextField(controller: _customLabCtrl, decoration: const InputDecoration(hintText: 'Add Custom Lab / Imaging', isDense: true))), const SizedBox(width: 8), FilledButton(style: FilledButton.styleFrom(backgroundColor: ClinicalColors.normalGreen, foregroundColor: Colors.white), onPressed: () { final l = _customLabCtrl.text.trim(); if (l.isNotEmpty) setState(() { _draft.labsSelected.add(l); _customLabCtrl.clear(); }); }, child: const Text('+ Add'))]),
+      grp('1. Laboratory Unit (All Blood, Urine & Microbiology Samples)', _LabUnit.laboratory),
+      grp('2. Radiology Unit (All Imaging)', _LabUnit.radiology),
+      grp('3. Respiratory Unit (ABG, VBG)', _LabUnit.respiratory),
+    ]));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vLow = _vitalsCtrl.text.toLowerCase();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Edit ABCDE & Full Orders'), actions: [Padding(padding: const EdgeInsets.only(right: 12), child: FilledButton.icon(style: FilledButton.styleFrom(backgroundColor: ClinicalColors.normalGreen, foregroundColor: Colors.white), onPressed: _saveAndClose, icon: const Icon(Icons.check, size: 18), label: const Text('Apply Orders')))]),
+      body: ListView(padding: const EdgeInsets.all(14), children: [
+        _Card(title: '1. DIAGNOSIS & DISPOSITION', accent: ClinicalColors.emergencyRed, child: Column(children: [TextField(controller: _impressionCtrl, decoration: const InputDecoration(labelText: 'Working Impression / Diagnosis', isDense: true)), const SizedBox(height: 8), Row(children: [Expanded(child: TextField(controller: _dispositionCtrl, decoration: const InputDecoration(labelText: 'Disposition', isDense: true))), const SizedBox(width: 8), Expanded(child: TextField(controller: _roomCtrl, decoration: const InputDecoration(labelText: 'Room / Unit', isDense: true))), const SizedBox(width: 8), Expanded(child: TextField(controller: _serviceCtrl, decoration: const InputDecoration(labelText: 'Service / Admitting MD', isDense: true)))]), const SizedBox(height: 8), TextField(controller: _coMgmtCtrl, decoration: const InputDecoration(labelText: 'Co-Management', isDense: true))])),
+        _Card(title: '2. PRIMARY & SECONDARY SURVEY (ABCDE & SAMPLE)', accent: ClinicalColors.inkPrimary, child: Column(children: [TextField(controller: _airwayCtrl, decoration: const InputDecoration(labelText: 'A — Airway', isDense: true)), const SizedBox(height: 6), TextField(controller: _breathingCtrl, decoration: const InputDecoration(labelText: 'B — Breathing', isDense: true)), const SizedBox(height: 6), TextField(controller: _circulationCtrl, decoration: const InputDecoration(labelText: 'C — Circulation', isDense: true)), const SizedBox(height: 6), TextField(controller: _disabilityCtrl, decoration: const InputDecoration(labelText: 'D — Disability', isDense: true)), const SizedBox(height: 6), TextField(controller: _exposureCtrl, decoration: const InputDecoration(labelText: 'E — Exposure', isDense: true)), const Divider(height: 16), TextField(controller: _symptomsCtrl, decoration: const InputDecoration(labelText: 'S — Symptoms', isDense: true)), const SizedBox(height: 6), Row(children: [Expanded(child: TextField(controller: _allergiesCtrl, decoration: const InputDecoration(labelText: 'A — Allergies', isDense: true))), const SizedBox(width: 8), Expanded(child: TextField(controller: _lastMealCtrl, decoration: const InputDecoration(labelText: 'L — Last Meal', isDense: true)))]), const SizedBox(height: 6), TextField(controller: _medicationsCtrl, decoration: const InputDecoration(labelText: 'M — Home Medications', isDense: true)), const SizedBox(height: 6), TextField(controller: _pastHistoryCtrl, decoration: const InputDecoration(labelText: 'P — Past Medical History', isDense: true)), const SizedBox(height: 6), TextField(controller: _eventsCtrl, decoration: const InputDecoration(labelText: 'E — Events Leading to Presentation', isDense: true))])),
+        _Card(title: '3. O2 SUPPORT, MONITORING, DIET & ACTIVITY', accent: ClinicalColors.normalGreen, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('O2 Support', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)), Wrap(spacing: 6, runSpacing: 6, children: _o2Options.map((o) => FilterChip(label: Text(o, style: const TextStyle(fontSize: 11.5)), selected: _o2SupportCtrl.text.trim() == o, onSelected: (_) => setState(() => _o2SupportCtrl.text = o))).toList()), TextField(controller: _o2SupportCtrl, decoration: const InputDecoration(isDense: true)), const Divider(height: 16), const Text('Vitals & I&O Monitoring', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)), Wrap(spacing: 6, runSpacing: 6, children: _vitalsOptions.map((o) => FilterChip(label: Text(o, style: const TextStyle(fontSize: 11.5)), selected: vLow.contains(o.toLowerCase()), onSelected: (v) => _toggleVitals(o, v))).toList()), TextField(controller: _vitalsCtrl, decoration: const InputDecoration(isDense: true)), const Divider(height: 16), const Text('Diet', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)), Wrap(spacing: 6, runSpacing: 6, children: _dietOptions.map((o) => FilterChip(label: Text(o, style: const TextStyle(fontSize: 11.5)), selected: _dietCtrl.text.trim() == o, onSelected: (_) => setState(() => _dietCtrl.text = o))).toList()), TextField(controller: _dietCtrl, decoration: const InputDecoration(isDense: true)), const SizedBox(height: 8), TextField(controller: _activityCtrl, decoration: const InputDecoration(labelText: 'Activity / Positioning', isDense: true))])),
+        _labsCard(),
+        _Card(title: '5. MEDICATIONS & IV FLUIDS', accent: ClinicalColors.emergencyRed, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _medBlock('STAT Medications', ClinicalColors.emergencyRed, _draft.statMedications, _statSearchCtrl, _statSearchFocus, 'Search Medication Bank for STAT Meds', '+ STAT', (m) => _addFromBank(m, isStat: true), _statManualCtrl, 'Manual STAT Medication Order Line...', () { final t = _statManualCtrl.text.trim(); if (t.isNotEmpty) setState(() { _draft.statMedications.add(t); _statManualCtrl.clear(); }); }, (i) => setState(() => _draft.statMedications.removeAt(i))),
+          Container(margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: ClinicalColors.subtleBorder)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('IV Fluids', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: ClinicalColors.normalGreen)), const SizedBox(height: 8), Row(children: [Expanded(child: TextField(controller: _ivFluidManualCtrl, decoration: const InputDecoration(hintText: 'Add IV Fluid (e.g. Line 1: 1L PNSS to run at 60 cc/hr)...', isDense: true))), const SizedBox(width: 8), FilledButton(style: FilledButton.styleFrom(backgroundColor: ClinicalColors.normalGreen, foregroundColor: Colors.white), onPressed: () { final t = _ivFluidManualCtrl.text.trim(); if (t.isNotEmpty) setState(() { _draft.ivFluids.add(t); _ivFluidManualCtrl.clear(); }); }, child: const Text('+ Add'))]), ..._draft.ivFluids.asMap().entries.map((e) => Row(children: [Expanded(child: Text('• ${e.value}')), IconButton(icon: const Icon(Icons.close, size: 15), onPressed: () => setState(() => _draft.ivFluids.removeAt(e.key)))]))])),
+          _medBlock('Maintenance / PRN Medications', ClinicalColors.normalGreen, _draft.maintenanceMedications, _maintSearchCtrl, _maintSearchFocus, 'Search Medication Bank for Maintenance / PRN Meds', '+ Maint', (m) => _addFromBank(m, isStat: false), _maintManualCtrl, 'Manual Maintenance / PRN Order Line...', () { final t = _maintManualCtrl.text.trim(); if (t.isNotEmpty) setState(() { _draft.maintenanceMedications.add(t); _maintManualCtrl.clear(); }); }, (i) => setState(() => _draft.maintenanceMedications.removeAt(i))),
+        ])),
+        _Card(title: '6. SPECIAL ORDERS & WATCH OUT FOR (WOF)', accent: ClinicalColors.inkPrimary, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Expanded(child: TextField(controller: _specialOrderCtrl, decoration: const InputDecoration(hintText: 'Add Special Order...', isDense: true))), const SizedBox(width: 8), FilledButton(onPressed: () { final t = _specialOrderCtrl.text.trim(); if (t.isNotEmpty) setState(() { _draft.specialOrders.add(t); _specialOrderCtrl.clear(); }); }, child: const Text('+ Add'))]), ..._draft.specialOrders.asMap().entries.map((e) => Row(children: [Expanded(child: Text('• ${e.value}')), IconButton(icon: const Icon(Icons.close, size: 15), onPressed: () => setState(() => _draft.specialOrders.removeAt(e.key))])), const SizedBox(height: 8), TextField(controller: _wofCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Watch Out For (WOF)', isDense: true))])),
+      ]),
+    );
+  }
+}
+
+class _Card extends StatelessWidget {
+  final String title; final Color accent; final Widget child;
+  const _Card({required this.title, required this.accent, required this.child});
+  @override
+  Widget build(BuildContext context) => Card(margin: const EdgeInsets.only(bottom: 12), child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [Container(width: 4, height: 14, decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(2))), const SizedBox(width: 8), Expanded(child: Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, letterSpacing: 0.3, color: accent)))]), const SizedBox(height: 10), child])));
+}
