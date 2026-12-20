@@ -122,22 +122,23 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     'Diabetic Diet',
   ];
 
-  String _asText(dynamic value, {String fallback = ''}) {
+  String _safeText(Object? value, {String fallback = ''}) {
     if (value == null) return fallback;
+    if (value is String) return value;
     if (value is List) {
-      final joined = value
-          .map((e) => e.toString().trim())
-          .where((e) => e.isNotEmpty)
-          .join(', ');
-      return joined.isEmpty ? fallback : joined;
+      final parts = <String>[];
+      for (final item in value) {
+        final s = item?.toString().trim() ?? '';
+        if (s.isNotEmpty) parts.add(s);
+      }
+      return parts.isEmpty ? fallback : parts.join(', ');
     }
-    final text = value.toString();
-    return text.isEmpty ? fallback : text;
+    return value.toString();
   }
 
-  String _mapText(Map<dynamic, dynamic> map, String key,
+  String _mapSafeText(Map<String, dynamic> map, String key,
       {String fallback = ''}) {
-    return _asText(map[key], fallback: fallback);
+    return _safeText(map[key], fallback: fallback);
   }
 
   @override
@@ -189,48 +190,55 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     );
     _draft = (widget.initialOrderSet ?? fallback).copyWith();
 
-    _impressionCtrl =
-        TextEditingController(text: _asText(_draft.workingImpression));
-    _coMgmtCtrl = TextEditingController(text: _asText(_draft.coManagement));
+    final primary = Map<String, dynamic>.from(_draft.primarySurvey);
+    final secondary = Map<String, dynamic>.from(_draft.secondarySurvey);
+    final admission = Map<String, dynamic>.from(_draft.admission);
+    final nursing = Map<String, dynamic>.from(_draft.nursing);
+
+    final String impressionText =
+        _safeText(_draft.workingImpression as Object?);
+    final String coMgmtText = _safeText(_draft.coManagement as Object?);
+    final String wofText = _safeText(_draft.wof as Object?);
+
+    _impressionCtrl = TextEditingController(text: impressionText);
+    _coMgmtCtrl = TextEditingController(text: coMgmtText);
     _airwayCtrl =
-        TextEditingController(text: _mapText(_draft.primarySurvey, 'airway'));
+        TextEditingController(text: _mapSafeText(primary, 'airway'));
     _breathingCtrl =
-        TextEditingController(text: _mapText(_draft.primarySurvey, 'breathing'));
-    _circulationCtrl = TextEditingController(
-        text: _mapText(_draft.primarySurvey, 'circulation'));
-    _disabilityCtrl = TextEditingController(
-        text: _mapText(_draft.primarySurvey, 'disability'));
+        TextEditingController(text: _mapSafeText(primary, 'breathing'));
+    _circulationCtrl =
+        TextEditingController(text: _mapSafeText(primary, 'circulation'));
+    _disabilityCtrl =
+        TextEditingController(text: _mapSafeText(primary, 'disability'));
     _exposureCtrl =
-        TextEditingController(text: _mapText(_draft.primarySurvey, 'exposure'));
+        TextEditingController(text: _mapSafeText(primary, 'exposure'));
 
-    _symptomsCtrl = TextEditingController(
-        text: _mapText(_draft.secondarySurvey, 'symptoms'));
+    _symptomsCtrl =
+        TextEditingController(text: _mapSafeText(secondary, 'symptoms'));
     _allergiesCtrl = TextEditingController(
-        text: _mapText(_draft.secondarySurvey, 'allergies', fallback: 'NKDA'));
-    _medicationsCtrl = TextEditingController(
-        text: _mapText(_draft.secondarySurvey, 'medications'));
-    _pastHistoryCtrl = TextEditingController(
-        text: _mapText(_draft.secondarySurvey, 'past_history'));
-    _lastMealCtrl = TextEditingController(
-        text: _mapText(_draft.secondarySurvey, 'last_meal'));
+        text: _mapSafeText(secondary, 'allergies', fallback: 'NKDA'));
+    _medicationsCtrl =
+        TextEditingController(text: _mapSafeText(secondary, 'medications'));
+    _pastHistoryCtrl =
+        TextEditingController(text: _mapSafeText(secondary, 'past_history'));
+    _lastMealCtrl =
+        TextEditingController(text: _mapSafeText(secondary, 'last_meal'));
     _eventsCtrl =
-        TextEditingController(text: _mapText(_draft.secondarySurvey, 'events'));
+        TextEditingController(text: _mapSafeText(secondary, 'events'));
 
-    _roomCtrl =
-        TextEditingController(text: _mapText(_draft.admission, 'room'));
+    _roomCtrl = TextEditingController(text: _mapSafeText(admission, 'room'));
     _dispositionCtrl = TextEditingController(
-        text: _mapText(_draft.admission, 'disposition', fallback: 'Admit'));
+        text: _mapSafeText(admission, 'disposition', fallback: 'Admit'));
     _serviceCtrl =
-        TextEditingController(text: _mapText(_draft.admission, 'service'));
+        TextEditingController(text: _mapSafeText(admission, 'service'));
 
-    _o2SupportCtrl = TextEditingController(
-        text: _mapText(_draft.nursing, 'o2_support'));
-    _vitalsCtrl =
-        TextEditingController(text: _mapText(_draft.nursing, 'vitals'));
-    _dietCtrl = TextEditingController(text: _mapText(_draft.nursing, 'diet'));
+    _o2SupportCtrl =
+        TextEditingController(text: _mapSafeText(nursing, 'o2_support'));
+    _vitalsCtrl = TextEditingController(text: _mapSafeText(nursing, 'vitals'));
+    _dietCtrl = TextEditingController(text: _mapSafeText(nursing, 'diet'));
     _activityCtrl =
-        TextEditingController(text: _mapText(_draft.nursing, 'activity'));
-    _wofCtrl = TextEditingController(text: _asText(_draft.wof));
+        TextEditingController(text: _mapSafeText(nursing, 'activity'));
+    _wofCtrl = TextEditingController(text: wofText);
 
     _loadMedBank();
   }
