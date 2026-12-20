@@ -17,7 +17,7 @@ class ManualOrderBuilderScreen extends StatefulWidget {
       _ManualOrderBuilderScreenState();
 }
 
-enum _LabUnit { laboratory, radiology, respiratory }
+enum _LabUnit { poct, laboratory, radiology, respiratory }
 
 class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   late DoctorOrderSet _draft;
@@ -61,8 +61,49 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
 
   List<CustomMedication> _medBank = [];
 
+  List<_LabUnit> _labUnitOrder = [
+    _LabUnit.poct,
+    _LabUnit.laboratory,
+    _LabUnit.radiology,
+    _LabUnit.respiratory,
+  ];
+  bool _reorderLabsMode = false;
+  final Map<_LabUnit, List<String>> _unitItemOrder = {
+    _LabUnit.poct: ['12 ECG', 'POCUS', 'PREGNANCY TEST'],
+    _LabUnit.laboratory: [
+      'CBC, PLATELET COUNT',
+      'BLOOD TYPING',
+      'TROP I',
+      'S. CREATININE',
+      'S. BUN',
+      'PRO-BNP',
+      'CBG',
+      'S. ELECTROLYTES (NA, K, CL)',
+      'S. MG, ICAL',
+      'PT/PTT',
+      'ALT/AST',
+      'ALKA PHOS',
+      'BILIRUBIN',
+      'ALBUMIN',
+      'URINALYSIS',
+      'STOOL EXAM',
+      'BLOOD CULTURE & SENSITIVITY',
+    ],
+    _LabUnit.radiology: [
+      'CHEST AP',
+      'UTZ WHOLE ABDOMEN',
+      'PELVIS AP',
+      'CRANIUM PLAIN CT',
+    ],
+    _LabUnit.respiratory: [
+      'ABG / VBG',
+    ],
+  };
+
   static const _commonLabs = [
-    // 1. Laboratory Unit
+    '12 ECG',
+    'POCUS',
+    'PREGNANCY TEST',
     'CBC, PLATELET COUNT',
     'BLOOD TYPING',
     'TROP I',
@@ -78,17 +119,12 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     'BILIRUBIN',
     'ALBUMIN',
     'URINALYSIS',
-    'PREGNANCY TEST',
     'STOOL EXAM',
     'BLOOD CULTURE & SENSITIVITY',
-    // 2. Radiology Unit
-    '12 ECG',
     'CHEST AP',
-    'POCUS',
     'UTZ WHOLE ABDOMEN',
     'PELVIS AP',
     'CRANIUM PLAIN CT',
-    // 3. Respiratory Unit
     'ABG / VBG',
   ];
 
@@ -216,7 +252,18 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     _activityCtrl = _textCtrl(nursing['activity']);
     _wofCtrl = _textCtrl(_draft.wof);
 
+    _seedCustomLabsIntoUnits();
     _loadMedBank();
+  }
+
+  void _seedCustomLabsIntoUnits() {
+    for (final lab in _draft.labsSelected) {
+      final unit = _classifyLabUnit(lab);
+      final list = _unitItemOrder[unit]!;
+      if (!list.any((e) => e.toUpperCase() == lab.toUpperCase())) {
+        list.add(lab);
+      }
+    }
   }
 
   @override
@@ -273,18 +320,24 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
 
   _LabUnit _classifyLabUnit(String item) {
     final s = item.trim().toUpperCase();
+    if (s.contains('ECG') ||
+        s.contains('POCUS') ||
+        s.contains('PREGNANCY') ||
+        s.contains('POCT') ||
+        s.contains('GLUCOMETER') ||
+        s.contains('CBG')) {
+      return _LabUnit.poct;
+    }
     if (s.contains('ABG') || s.contains('VBG') || s.contains('BLOOD GAS')) {
       return _LabUnit.respiratory;
     }
-    if (s.contains('ECG') ||
-        s.contains('CHEST') ||
+    if (s.contains('CHEST') ||
         s.contains('X-RAY') ||
         s.contains('XRAY') ||
         s.contains('CT') ||
         s.contains('MRI') ||
         s.contains('UTZ') ||
         s.contains('ULTRASOUND') ||
-        s.contains('POCUS') ||
         s.contains('PELVIS') ||
         s.contains('CRANIUM') ||
         s.contains('DOPPLER') ||
@@ -293,6 +346,65 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
       return _LabUnit.radiology;
     }
     return _LabUnit.laboratory;
+  }
+
+  String _unitTitle(_LabUnit unit) {
+    switch (unit) {
+      case _LabUnit.poct:
+        return 'POCT (Point of Care Testing — ECG, POCUS, Pregnancy Test)';
+      case _LabUnit.laboratory:
+        return 'Laboratory Unit (Blood, Urine & Microbiology)';
+      case _LabUnit.radiology:
+        return 'Radiology Unit (X-Ray, CT, Ultrasound)';
+      case _LabUnit.respiratory:
+        return 'Respiratory Unit (ABG, VBG)';
+    }
+  }
+
+  void _moveUnit(_LabUnit unit, int delta) {
+    final idx = _labUnitOrder.indexOf(unit);
+    final next = idx + delta;
+    if (idx < 0 || next < 0 || next >= _labUnitOrder.length) return;
+    setState(() {
+      final item = _labUnitOrder.removeAt(idx);
+      _labUnitOrder.insert(next, item);
+    });
+  }
+
+  void _moveLabItem(_LabUnit unit, int index, int delta) {
+    final list = _unitItemOrder[unit]!;
+    final next = index + delta;
+    if (index < 0 || next < 0 || next >= list.length) return;
+    setState(() {
+      final item = list.removeAt(index);
+      list.insert(next, item);
+      _syncDraftLabsOrder();
+    });
+  }
+
+  void _syncDraftLabsOrder() {
+    final orderedAll = <_LabUnit>[
+      ..._labUnitOrder,
+      for (final u in _LabUnit.values)
+        if (!_labUnitOrder.contains(u)) u,
+    ].expand((u) => _unitItemOrder[u] ?? const <String>[]).toList();
+
+    final selectedSet = _draft.labsSelected.map((e) => e.toUpperCase()).toSet();
+    final nextSelected = <String>[];
+    for (final item in orderedAll) {
+      if (selectedSet.contains(item.toUpperCase()) &&
+          !nextSelected.any((e) => e.toUpperCase() == item.toUpperCase())) {
+        nextSelected.add(item);
+      }
+    }
+    for (final item in _draft.labsSelected) {
+      if (!nextSelected.any((e) => e.toUpperCase() == item.toUpperCase())) {
+        nextSelected.add(item);
+      }
+    }
+    _draft.labsSelected
+      ..clear()
+      ..addAll(nextSelected);
   }
 
   String _cleanNumber(double v) =>
@@ -415,10 +527,16 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   void _addCustomLab() {
     final lab = _customLabCtrl.text.trim();
     if (lab.isEmpty) return;
+    final unit = _classifyLabUnit(lab);
     setState(() {
+      final list = _unitItemOrder[unit]!;
+      if (!list.any((e) => e.toUpperCase() == lab.toUpperCase())) {
+        list.add(lab);
+      }
       if (!_draft.labsSelected.contains(lab)) {
         _draft.labsSelected.add(lab);
       }
+      _syncDraftLabsOrder();
       _customLabCtrl.clear();
     });
   }
@@ -440,6 +558,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   }
 
   void _saveAndClose() {
+    _syncDraftLabsOrder();
     final updated = _draft.copyWith(
       workingImpression: _impressionCtrl.text.trim(),
       coManagement: _coMgmtCtrl.text.trim(),
@@ -468,6 +587,205 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     updated.nursing['activity'] = _activityCtrl.text.trim();
 
     Navigator.pop(context, updated);
+  }
+
+  Widget _buildGroupedLabsCard() {
+    final allLabItems = <String>{
+      ..._commonLabs,
+      ..._draft.labsSelected,
+    };
+
+    for (final lab in allLabItems) {
+      final unit = _classifyLabUnit(lab);
+      final list = _unitItemOrder[unit]!;
+      if (!list.any((e) => e.toUpperCase() == lab.toUpperCase())) {
+        list.add(lab);
+      }
+    }
+
+    Widget buildUnitGroup(int position, _LabUnit unit) {
+      final unitLabs = _unitItemOrder[unit] ?? const <String>[];
+      return Container(
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: ClinicalColors.subtleBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${position + 1}. ${_unitTitle(unit)}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      color: ClinicalColors.inkPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Move section up',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.arrow_upward, size: 16),
+                  onPressed: position == 0 ? null : () => _moveUnit(unit, -1),
+                ),
+                IconButton(
+                  tooltip: 'Move section down',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.arrow_downward, size: 16),
+                  onPressed: position == _labUnitOrder.length - 1
+                      ? null
+                      : () => _moveUnit(unit, 1),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (!_reorderLabsMode)
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: unitLabs.map((lab) {
+                  final selected = _draft.labsSelected.contains(lab);
+                  return FilterChip(
+                    label: Text(
+                      lab,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                        color: selected ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                    selected: selected,
+                    selectedColor: ClinicalColors.normalGreen,
+                    checkmarkColor: Colors.white,
+                    onSelected: (v) {
+                      setState(() {
+                        if (v) {
+                          if (!_draft.labsSelected.contains(lab)) {
+                            _draft.labsSelected.add(lab);
+                          }
+                        } else {
+                          _draft.labsSelected.remove(lab);
+                        }
+                        _syncDraftLabsOrder();
+                      });
+                    },
+                  );
+                }).toList(),
+              )
+            else
+              Column(
+                children: unitLabs.asMap().entries.map((entry) {
+                  final idx = entry.key;
+                  final lab = entry.value;
+                  final selected = _draft.labsSelected.contains(lab);
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? ClinicalColors.normalGreen.withOpacity(0.10)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: selected
+                            ? ClinicalColors.normalGreen
+                            : ClinicalColors.subtleBorder,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.drag_indicator,
+                          size: 16,
+                          color: Colors.grey.shade600,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            lab,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Move earlier',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.chevron_left, size: 18),
+                          onPressed:
+                              idx == 0 ? null : () => _moveLabItem(unit, idx, -1),
+                        ),
+                        IconButton(
+                          tooltip: 'Move later',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.chevron_right, size: 18),
+                          onPressed: idx == unitLabs.length - 1
+                              ? null
+                              : () => _moveLabItem(unit, idx, 1),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return _BuilderCard(
+      title: '4. LABORATORY & IMAGING',
+      accent: ClinicalColors.normalGreen,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _customLabCtrl,
+                  decoration: const InputDecoration(
+                    hintText: 'Add Custom Lab / Imaging',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: ClinicalColors.normalGreen,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: _addCustomLab,
+                child: const Text('+ Add'),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    setState(() => _reorderLabsMode = !_reorderLabsMode),
+                icon: Icon(
+                  _reorderLabsMode ? Icons.check : Icons.swap_vert,
+                  size: 16,
+                ),
+                label: Text(_reorderLabsMode ? 'Done' : 'Reorder'),
+              ),
+            ],
+          ),
+          ..._labUnitOrder
+              .asMap()
+              .entries
+              .map((e) => buildUnitGroup(e.key, e.value)),
+        ],
+      ),
+    );
   }
 
   Widget _buildBankAutocomplete({
@@ -664,111 +982,6 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                   ),
                 ),
           ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGroupedLabsCard() {
-    final allLabItems = <String>{
-      ..._commonLabs,
-      ..._draft.labsSelected,
-    }.toList();
-
-    List<String> byUnit(_LabUnit unit) =>
-        allLabItems.where((lab) => _classifyLabUnit(lab) == unit).toList();
-
-    Widget buildUnitGroup(String heading, List<String> unitLabs) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              heading,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 12.5,
-                color: ClinicalColors.inkPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: unitLabs.map((lab) {
-                final selected = _draft.labsSelected.contains(lab);
-                return FilterChip(
-                  label: Text(
-                    lab,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected ? Colors.white : Colors.black87,
-                    ),
-                  ),
-                  selected: selected,
-                  selectedColor: ClinicalColors.normalGreen,
-                  checkmarkColor: Colors.white,
-                  onSelected: (v) {
-                    setState(() {
-                      if (v) {
-                        if (!_draft.labsSelected.contains(lab)) {
-                          _draft.labsSelected.add(lab);
-                        }
-                      } else {
-                        _draft.labsSelected.remove(lab);
-                      }
-                    });
-                  },
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return _BuilderCard(
-      title: '4. LABORATORY & IMAGING',
-      accent: ClinicalColors.normalGreen,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _customLabCtrl,
-                  decoration: const InputDecoration(
-                    hintText: 'Add Custom Lab / Imaging',
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: ClinicalColors.normalGreen,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: _addCustomLab,
-                child: const Text('+ Add'),
-              ),
-            ],
-          ),
-          buildUnitGroup(
-            '1. Laboratory Unit (All Blood, Urine & Microbiology Samples)',
-            byUnit(_LabUnit.laboratory),
-          ),
-          buildUnitGroup(
-            '2. Radiology Unit (All Imaging)',
-            byUnit(_LabUnit.radiology),
-          ),
-          buildUnitGroup(
-            '3. Respiratory Unit (ABG, VBG)',
-            byUnit(_LabUnit.respiratory),
-          ),
         ],
       ),
     );
