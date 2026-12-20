@@ -6,6 +6,8 @@ import 'package:printing/printing.dart';
 import '../models/order_set_model.dart';
 import '../theme/app_theme.dart';
 
+enum _PdfLabUnit { poct, laboratory, radiology, respiratory }
+
 class PdfPreviewScreen extends StatelessWidget {
   final String facilityTitle;
   final String patientName;
@@ -20,6 +22,7 @@ class PdfPreviewScreen extends StatelessWidget {
   final String attendingEmPhysician;
   final String refusalNote;
   final DoctorOrderSet orderSet;
+  final List<String> labUnitOrder;
 
   const PdfPreviewScreen({
     super.key,
@@ -36,7 +39,75 @@ class PdfPreviewScreen extends StatelessWidget {
     required this.attendingEmPhysician,
     this.refusalNote = '',
     required this.orderSet,
+    this.labUnitOrder = const ['poct', 'laboratory', 'radiology', 'respiratory'],
   });
+
+  _PdfLabUnit _classifyLabUnit(String item) {
+    final s = item.trim().toUpperCase();
+    if (s.contains('ECG') ||
+        s.contains('POCUS') ||
+        s.contains('PREGNANCY') ||
+        s.contains('POCT')) {
+      return _PdfLabUnit.poct;
+    }
+    if (s.contains('ABG') || s.contains('VBG') || s.contains('BLOOD GAS')) {
+      return _PdfLabUnit.respiratory;
+    }
+    if (s.contains('CHEST') ||
+        s.contains('X-RAY') ||
+        s.contains('XRAY') ||
+        s.contains('CT') ||
+        s.contains('MRI') ||
+        s.contains('UTZ') ||
+        s.contains('ULTRASOUND') ||
+        s.contains('PELVIS') ||
+        s.contains('CRANIUM') ||
+        s.contains('DOPPLER') ||
+        s.contains('ECHO') ||
+        s.contains('ANGIO')) {
+      return _PdfLabUnit.radiology;
+    }
+    return _PdfLabUnit.laboratory;
+  }
+
+  String _labUnitLabel(_PdfLabUnit unit) {
+    switch (unit) {
+      case _PdfLabUnit.poct:
+        return 'POCT (Point of Care Testing)';
+      case _PdfLabUnit.laboratory:
+        return 'Laboratory Unit';
+      case _PdfLabUnit.radiology:
+        return 'Radiology Unit';
+      case _PdfLabUnit.respiratory:
+        return 'Respiratory Unit';
+    }
+  }
+
+  List<_PdfLabUnit> _resolvedUnitOrder() {
+    final ordered = <_PdfLabUnit>[];
+    for (final raw in labUnitOrder) {
+      switch (raw.trim().toLowerCase()) {
+        case 'poct':
+          ordered.add(_PdfLabUnit.poct);
+          break;
+        case 'laboratory':
+        case 'lab':
+          ordered.add(_PdfLabUnit.laboratory);
+          break;
+        case 'radiology':
+        case 'imaging':
+          ordered.add(_PdfLabUnit.radiology);
+          break;
+        case 'respiratory':
+          ordered.add(_PdfLabUnit.respiratory);
+          break;
+      }
+    }
+    for (final unit in _PdfLabUnit.values) {
+      if (!ordered.contains(unit)) ordered.add(unit);
+    }
+    return ordered;
+  }
 
   bool _isRsiLine(String line) {
     final upper = line.trim().toUpperCase();
@@ -145,6 +216,16 @@ class PdfPreviewScreen extends StatelessWidget {
         .where((e) => !_isPostIntubationLine(e))
         .map(_resolveWeight)
         .toList();
+
+    final groupedLabs = <_PdfLabUnit, List<String>>{
+      for (final u in _PdfLabUnit.values) u: <String>[],
+    };
+    for (final rawLab in orderSet.labsSelected) {
+      final lab = rawLab.trim();
+      if (lab.isEmpty) continue;
+      groupedLabs[_classifyLabUnit(lab)]!.add(lab);
+    }
+    final orderedUnits = _resolvedUnitOrder();
 
     final wtDisplay = weightKg != null && weightKg! > 0
         ? '${_cleanNumber(weightKg!)} kg'
@@ -331,7 +412,6 @@ class PdfPreviewScreen extends StatelessWidget {
                 ],
               ),
             ),
-
             pw.Table(
               border: pw.TableBorder.all(width: 1),
               columnWidths: const {
@@ -378,7 +458,6 @@ class PdfPreviewScreen extends StatelessWidget {
                         style: const pw.TextStyle(fontSize: 8),
                       ),
                     ),
-
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Column(
@@ -395,7 +474,6 @@ class PdfPreviewScreen extends StatelessWidget {
                                 bold: true),
                             pw.SizedBox(height: 3),
                           ],
-
                           sectionHeader('1. PRIMARY SURVEY (ABCDE):'),
                           bulletLine(
                               'A: ${orderSet.primarySurvey["airway"] ?? ""}'),
@@ -407,7 +485,6 @@ class PdfPreviewScreen extends StatelessWidget {
                               'D: ${orderSet.primarySurvey["disability"] ?? ""}'),
                           bulletLine(
                               'E: ${orderSet.primarySurvey["exposure"] ?? ""}'),
-
                           sectionHeader('2. SECONDARY SURVEY (SAMPLE HISTORY):'),
                           if (symptomsClean.isNotEmpty)
                             bulletLine('S: $symptomsClean'),
@@ -433,7 +510,6 @@ class PdfPreviewScreen extends StatelessWidget {
                               .isNotEmpty)
                             bulletLine(
                                 'E: ${orderSet.secondarySurvey["events"]}'),
-
                           sectionHeader(
                               '3. PREVIOUS LABORATORIES & IMAGING:'),
                           bulletLine(
@@ -441,7 +517,6 @@ class PdfPreviewScreen extends StatelessWidget {
                                 ? 'None / Pending'
                                 : prevLabsText,
                           ),
-
                           sectionHeader('4. DIAGNOSIS:'),
                           bulletLine(
                             orderSet.workingImpression.trim().isEmpty
@@ -449,25 +524,21 @@ class PdfPreviewScreen extends StatelessWidget {
                                 : orderSet.workingImpression.trim(),
                             bold: true,
                           ),
-
                           if (orderSet.reassessmentNote.trim().isNotEmpty) ...[
                             sectionHeader('REASSESSMENT:'),
                             bulletLine(orderSet.reassessmentNote.trim()),
                           ],
-
                           if (effectiveRefusalNote.isNotEmpty) ...[
                             sectionHeader(
                                 '5. REFUSAL OF TREATMENT / HAMA / DNR / DNI:'),
                             bulletLine(effectiveRefusalNote, bold: true),
                           ],
-
                           pw.SizedBox(height: 14),
                           physicianSignatureBlock(
                               alignment: pw.Alignment.centerLeft),
                         ],
                       ),
                     ),
-
                     pw.Padding(
                       padding: const pw.EdgeInsets.all(6),
                       child: pw.Column(
@@ -513,30 +584,34 @@ class PdfPreviewScreen extends StatelessWidget {
                               .isNotEmpty)
                             bulletLine(
                                 'Monitoring & I&O: ${orderSet.nursing["vitals"]}'),
-
                           if (orderSet.labsSelected.isNotEmpty) ...[
                             sectionHeader('LABORATORY & IMAGING:'),
-                            bulletLine(orderSet.labsSelected.join(', ')),
+                            ...orderedUnits.asMap().entries.where((e) {
+                              final items = groupedLabs[e.value] ?? const [];
+                              return items.isNotEmpty;
+                            }).map((e) {
+                              final unit = e.value;
+                              final items = groupedLabs[unit]!;
+                              return bulletLine(
+                                '${e.key + 1}. ${_labUnitLabel(unit)}: ${items.join(', ')}',
+                              );
+                            }),
                           ],
-
                           if (rsiMeds.isNotEmpty) ...[
                             sectionHeader(
                                 'RAPID SEQUENCE INTUBATION (RSI) MEDICATIONS:'),
                             ...rsiMeds.map((m) => bulletLine(m, bold: true)),
                           ],
-
                           if (generalStatMeds.isNotEmpty) ...[
                             sectionHeader('STAT MEDICATIONS:'),
                             ...generalStatMeds
                                 .map((m) => bulletLine(m, bold: true)),
                           ],
-
                           if (orderSet.ivFluids.isNotEmpty) ...[
                             sectionHeader('IV FLUIDS:'),
                             ...orderSet.ivFluids
                                 .map((iv) => bulletLine(_resolveWeight(iv))),
                           ],
-
                           if (postIntubCare.isNotEmpty ||
                               postIntubMeds.isNotEmpty) ...[
                             sectionHeader('POST-INTUBATION ORDERS:'),
@@ -544,33 +619,27 @@ class PdfPreviewScreen extends StatelessWidget {
                             ...postIntubMeds
                                 .map((m) => bulletLine(m, bold: true)),
                           ],
-
                           if (generalMaintMeds.isNotEmpty) ...[
                             sectionHeader('MAINTENANCE / PRN MEDICATIONS:'),
                             ...generalMaintMeds.map((m) => bulletLine(m)),
                           ],
-
                           if (generalSpecialOrders.isNotEmpty) ...[
                             sectionHeader('SPECIAL ORDERS:'),
                             ...generalSpecialOrders.map((s) => bulletLine(s)),
                           ],
-
                           if (orderSet.wof.trim().isNotEmpty) ...[
                             sectionHeader('WATCH OUT FOR (WOF):'),
                             bulletLine(orderSet.wof.trim(), bold: true),
                           ],
-
                           if (orderSet.referrals.trim().isNotEmpty) ...[
                             sectionHeader('REFERRALS:'),
                             bulletLine(orderSet.referrals.trim()),
                           ],
-
                           if (orderSet.coManagement.trim().isNotEmpty) ...[
                             sectionHeader('CO-MANAGEMENT:'),
                             bulletLine(orderSet.coManagement.trim(),
                                 bold: true),
                           ],
-
                           if (orderSet.attendingInformedChecked) ...[
                             pw.SizedBox(height: 4),
                             bulletLine(
@@ -578,7 +647,6 @@ class PdfPreviewScreen extends StatelessWidget {
                               bold: true,
                             ),
                           ],
-
                           pw.SizedBox(height: 16),
                           physicianSignatureBlock(
                               alignment: pw.Alignment.centerRight),
