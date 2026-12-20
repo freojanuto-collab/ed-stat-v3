@@ -10,6 +10,8 @@ import '../theme/app_theme.dart';
 import 'manual_order_builder_screen.dart';
 import 'pdf_preview_screen.dart';
 
+enum _LabUnit { poct, laboratory, radiology, respiratory }
+
 class ActivePatientScreen extends StatefulWidget {
   final DoctorOrderSet? orderSet;
   final SavedPatientOrder? savedPatientOrder;
@@ -25,8 +27,6 @@ class ActivePatientScreen extends StatefulWidget {
   @override
   State<ActivePatientScreen> createState() => _ActivePatientScreenState();
 }
-
-enum _LabUnit { laboratory, radiology, respiratory }
 
 class _ActivePatientScreenState extends State<ActivePatientScreen>
     with WidgetsBindingObserver {
@@ -491,18 +491,22 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
 
   _LabUnit _classifyLabUnit(String item) {
     final s = item.trim().toUpperCase();
+    if (s.contains('ECG') ||
+        s.contains('POCUS') ||
+        s.contains('PREGNANCY') ||
+        s.contains('POCT')) {
+      return _LabUnit.poct;
+    }
     if (s.contains('ABG') || s.contains('VBG') || s.contains('BLOOD GAS')) {
       return _LabUnit.respiratory;
     }
-    if (s.contains('ECG') ||
-        s.contains('CHEST') ||
+    if (s.contains('CHEST') ||
         s.contains('X-RAY') ||
         s.contains('XRAY') ||
         s.contains('CT') ||
         s.contains('MRI') ||
         s.contains('UTZ') ||
         s.contains('ULTRASOUND') ||
-        s.contains('POCUS') ||
         s.contains('PELVIS') ||
         s.contains('CRANIUM') ||
         s.contains('DOPPLER') ||
@@ -1334,6 +1338,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
           attendingEmPhysician: _admittingDrCtrl.text.trim(),
           refusalNote: _refusalNoteCtrl.text.trim(),
           orderSet: syncedOrder,
+          labUnitOrder: const ['poct', 'laboratory', 'radiology', 'respiratory'],
         ),
       ),
     );
@@ -1718,9 +1723,10 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        buildUnitChips('1. Laboratory Unit', byUnit(_LabUnit.laboratory)),
-        buildUnitChips('2. Radiology Unit', byUnit(_LabUnit.radiology)),
-        buildUnitChips('3. Respiratory Unit', byUnit(_LabUnit.respiratory)),
+        buildUnitChips('1. POCT (Point of Care Testing)', byUnit(_LabUnit.poct)),
+        buildUnitChips('2. Laboratory Unit', byUnit(_LabUnit.laboratory)),
+        buildUnitChips('3. Radiology Unit', byUnit(_LabUnit.radiology)),
+        buildUnitChips('4. Respiratory Unit', byUnit(_LabUnit.respiratory)),
       ],
     );
   }
@@ -2520,33 +2526,4 @@ class _MinimalSectionCard extends StatelessWidget {
       ),
     );
   }
-}
-enum _LabUnit { poct, laboratory, radiology, respiratory }
-
-_LabUnit _classifyLabUnit(String item) {
-  final s = item.trim().toUpperCase();
-  if (s.contains('ECG') ||
-      s.contains('POCUS') ||
-      s.contains('PREGNANCY') ||
-      s.contains('POCT')) {
-    return _LabUnit.poct;
-  }
-  if (s.contains('ABG') || s.contains('VBG') || s.contains('BLOOD GAS')) {
-    return _LabUnit.respiratory;
-  }
-  if (s.contains('CHEST') ||
-      s.contains('X-RAY') ||
-      s.contains('XRAY') ||
-      s.contains('CT') ||
-      s.contains('MRI') ||
-      s.contains('UTZ') ||
-      s.contains('ULTRASOUND') ||
-      s.contains('PELVIS') ||
-      s.contains('CRANIUM') ||
-      s.contains('DOPPLER') ||
-      s.contains('ECHO') ||
-      s.contains('ANGIO')) {
-    return _LabUnit.radiology;
-  }
-  return _LabUnit.laboratory;
 }
