@@ -180,7 +180,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
       ivFluids: [],
       maintenanceMedications: [],
       specialOrders: [],
-      referrals: [],
+      referrals: '',
       highRiskRedSigns: [],
       wof: '',
     );
