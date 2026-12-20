@@ -2521,3 +2521,32 @@ class _MinimalSectionCard extends StatelessWidget {
     );
   }
 }
+enum _LabUnit { poct, laboratory, radiology, respiratory }
+
+_LabUnit _classifyLabUnit(String item) {
+  final s = item.trim().toUpperCase();
+  if (s.contains('ECG') ||
+      s.contains('POCUS') ||
+      s.contains('PREGNANCY') ||
+      s.contains('POCT')) {
+    return _LabUnit.poct;
+  }
+  if (s.contains('ABG') || s.contains('VBG') || s.contains('BLOOD GAS')) {
+    return _LabUnit.respiratory;
+  }
+  if (s.contains('CHEST') ||
+      s.contains('X-RAY') ||
+      s.contains('XRAY') ||
+      s.contains('CT') ||
+      s.contains('MRI') ||
+      s.contains('UTZ') ||
+      s.contains('ULTRASOUND') ||
+      s.contains('PELVIS') ||
+      s.contains('CRANIUM') ||
+      s.contains('DOPPLER') ||
+      s.contains('ECHO') ||
+      s.contains('ANGIO')) {
+    return _LabUnit.radiology;
+  }
+  return _LabUnit.laboratory;
+}
