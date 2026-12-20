@@ -160,6 +160,13 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
         'diet': '',
         'activity': '',
       },
+      labsSelected: [],
+      statMedications: [],
+      ivFluids: [],
+      maintenanceMedications: [],
+      specialOrders: [],
+      highRiskRedSigns: [],
+      wof: '',
     );
     _draft = (widget.initialOrderSet ?? fallback).copyWith();
 
