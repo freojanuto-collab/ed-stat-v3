@@ -4,6 +4,8 @@ import '../models/order_set_model.dart';
 import '../services/local_db_service.dart';
 import '../theme/app_theme.dart';
 
+enum _LabUnit { poct, laboratory, radiology, respiratory }
+
 class ManualOrderBuilderScreen extends StatefulWidget {
   final DoctorOrderSet? initialOrderSet;
 
@@ -16,8 +18,6 @@ class ManualOrderBuilderScreen extends StatefulWidget {
   State<ManualOrderBuilderScreen> createState() =>
       _ManualOrderBuilderScreenState();
 }
-
-enum _LabUnit { poct, laboratory, radiology, respiratory }
 
 class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   late DoctorOrderSet _draft;
@@ -323,9 +323,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     if (s.contains('ECG') ||
         s.contains('POCUS') ||
         s.contains('PREGNANCY') ||
-        s.contains('POCT') ||
-        s.contains('GLUCOMETER') ||
-        s.contains('CBG')) {
+        s.contains('POCT')) {
       return _LabUnit.poct;
     }
     if (s.contains('ABG') || s.contains('VBG') || s.contains('BLOOD GAS')) {
@@ -411,7 +409,8 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
       v % 1 == 0 ? v.toInt().toString() : v.toString();
 
   String _getMedMetaTag(CustomMedication med, String prefix) {
-    for (final segment in med.notes.split('|')) {
+    final notes = med.notes;
+    for (final segment in notes.split('|')) {
       final s = segment.trim();
       if (s.toLowerCase().startsWith(prefix.toLowerCase())) {
         return s.substring(prefix.length).trim();
@@ -428,6 +427,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   String _formatMedDisplayTitle(CustomMedication med) {
     final g = med.genericName.trim();
     final b = med.brandName.trim();
+    if (g.isEmpty && b.isEmpty) return 'Medication';
     return b.isEmpty ? g : '$g ($b)';
   }
 
@@ -447,37 +447,104 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     return '$doseText • ${med.route}$dur$freq';
   }
 
+  String _normalizeRoute(String rawRoute) {
+    final r = rawRoute.trim();
+    switch (r.toLowerCase()) {
+      case 'tablet/capsule':
+      case 'syrup/suspension':
+      case 'oral':
+        return 'PO';
+      case 'iv push':
+      case 'vial':
+        return 'IV';
+      case 'iv infusion':
+        return 'IV infusion';
+      case 'iv bolus + infusion':
+        return 'IV bolus + infusion';
+      case 'nebulization':
+        return 'via nebulization';
+      default:
+        return r;
+    }
+  }
+
   String _formatBankLine(CustomMedication med) {
-    final customOverride = _getMedMetaTag(med, 'pdf_override:');
-    if (customOverride.isNotEmpty) return customOverride;
+    final override = _getMedMetaTag(med, 'pdf_override:');
+    if (override.isNotEmpty) return override;
 
     final name = _formatMedDisplayTitle(med);
     final cleanVal = _cleanNumber(med.doseValue);
-    final unitLower = med.doseUnit.trim().toLowerCase();
+    final unitTrim = med.doseUnit.trim();
+    final unitLower = unitTrim.toLowerCase();
+    final route = _normalizeRoute(med.route);
     final routeLower = med.route.trim().toLowerCase();
-    final freqPart =
-        med.frequency.trim().isEmpty ? '' : ' ${med.frequency.trim()}';
-    final holdNote = _getMedMetaTag(med, 'hold:');
-    final holdSuffix = holdNote.isEmpty ? '' : '; Hold $holdNote';
 
-    if (unitLower.endsWith('/min') || unitLower.endsWith('/hr')) {
-      return '$name: Start at $cleanVal ${med.doseUnit} IV infusion — ${_extractInfusionDuration(med)}$holdSuffix'
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .trim();
+    final strengthPrep = _getMedMetaTag(med, 'strength:');
+    final strengthPart =
+        strengthPrep.isEmpty ? '' : ' ($strengthPrep)';
+
+    final bagDrug = _getMedMetaTag(med, 'bag_drug:');
+    final bagVol = _getMedMetaTag(med, 'bag_vol:');
+    final diluent = _getMedMetaTag(med, 'diluent:');
+    final bagParts = <String>[];
+    if (bagDrug.isNotEmpty) bagParts.add(bagDrug);
+    if (bagVol.isNotEmpty) bagParts.add('$bagVol mL');
+    if (diluent.isNotEmpty) bagParts.add(diluent);
+    final bagPart = bagParts.isEmpty ? '' : ' in ${bagParts.join(' ')}';
+
+    final freq = med.frequency.trim();
+    final prnReason = _getMedMetaTag(med, 'prn_reason:');
+    String schedulePart = '';
+    if (med.isStat && freq.isEmpty) {
+      schedulePart = 'STAT';
+    } else if (freq.isNotEmpty) {
+      schedulePart = med.isStat && !freq.toUpperCase().contains('STAT')
+          ? '$freq STAT'
+          : freq;
     }
+    if (prnReason.isNotEmpty) {
+      final cleanedPrn = prnReason.toUpperCase().startsWith('PRN')
+          ? prnReason
+          : 'PRN $prnReason';
+      schedulePart =
+          schedulePart.isEmpty ? cleanedPrn : '$schedulePart $cleanedPrn';
+    }
+
+    final courseDur = _getMedMetaTag(med, 'course:');
+    final infDur = _extractInfusionDuration(med);
+    String durationPart = '';
+    if (courseDur.isNotEmpty) {
+      durationPart = courseDur.toLowerCase().startsWith('x ') ||
+              courseDur.toLowerCase().startsWith('for ')
+          ? courseDur
+          : 'x $courseDur';
+    } else if (routeLower.contains('infusion') && infDur.isNotEmpty) {
+      durationPart = '($infDur)';
+    }
+
+    final instructions = _getMedMetaTag(med, 'instructions:');
+    final holdNote = _getMedMetaTag(med, 'hold:');
+    final tailNotes = <String>[];
+    if (instructions.isNotEmpty) tailNotes.add(instructions);
+    if (holdNote.isNotEmpty) tailNotes.add('Hold $holdNote');
+    final tailPart = tailNotes.isEmpty ? '' : ' — ${tailNotes.join('; ')}';
+
     final isFlat = unitLower == 'mg/dose' ||
         unitLower == 'g/dose' ||
         unitLower == 'mcg/dose' ||
-        unitLower == 'units/dose';
-    final doseSeg = isFlat
-        ? '$cleanVal ${med.doseUnit.replaceAll('/dose', '')}'
-        : '$cleanVal ${med.doseUnit}';
-    if (routeLower.contains('infusion')) {
-      return '$name: $doseSeg IV as an infusion to run for ${_extractInfusionDuration(med)}$freqPart$holdSuffix'
+        unitLower == 'units/dose' ||
+        unitLower == 'meq/dose';
+    final doseText = isFlat
+        ? '$cleanVal ${unitTrim.replaceAll('/dose', '').trim()}'
+        : '$cleanVal $unitTrim';
+
+    if (unitLower.endsWith('/min') || unitLower.endsWith('/hr')) {
+      return '$name$strengthPart$bagPart $route at $doseText $schedulePart $durationPart$tailPart'
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
     }
-    return '$name: $doseSeg ${med.route.trim()}$freqPart$holdSuffix'
+
+    return '$name $doseText$strengthPart$bagPart $route $schedulePart $durationPart$tailPart'
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
   }
@@ -1451,33 +1518,4 @@ class _BuilderCard extends StatelessWidget {
       ),
     );
   }
-}
-enum _LabUnit { poct, laboratory, radiology, respiratory }
-
-_LabUnit _classifyLabUnit(String item) {
-  final s = item.trim().toUpperCase();
-  if (s.contains('ECG') ||
-      s.contains('POCUS') ||
-      s.contains('PREGNANCY') ||
-      s.contains('POCT')) {
-    return _LabUnit.poct;
-  }
-  if (s.contains('ABG') || s.contains('VBG') || s.contains('BLOOD GAS')) {
-    return _LabUnit.respiratory;
-  }
-  if (s.contains('CHEST') ||
-      s.contains('X-RAY') ||
-      s.contains('XRAY') ||
-      s.contains('CT') ||
-      s.contains('MRI') ||
-      s.contains('UTZ') ||
-      s.contains('ULTRASOUND') ||
-      s.contains('PELVIS') ||
-      s.contains('CRANIUM') ||
-      s.contains('DOPPLER') ||
-      s.contains('ECHO') ||
-      s.contains('ANGIO')) {
-    return _LabUnit.radiology;
-  }
-  return _LabUnit.laboratory;
 }
