@@ -286,3 +286,120 @@ final metaSegments = <String>[
   if (freeNotesCtrl.text.trim().isNotEmpty) freeNotesCtrl.text.trim(),
 ];
 final encodedNotes = metaSegments.join(' | ');
+final sigOverrideCtrl = TextEditingController(text: existingPdfOverride);
+bool customSigEdited = existingPdfOverride.isNotEmpty;
+
+String buildLiveDoctorOrderSig() {
+  final gen = genericCtrl.text.trim();
+  final brand = brandCtrl.text.trim();
+  final name = gen.isEmpty && brand.isEmpty
+      ? 'Drug Name'
+      : (brand.isEmpty ? gen : '$gen ($brand)');
+
+  final strength = strengthCtrl.text.trim();
+  final strengthPart = strength.isNotEmpty ? ' ($strength)' : '';
+
+  final doseRaw = doseCtrl.text.trim().isEmpty ? '0' : doseCtrl.text.trim();
+  final unit = selectedDoseUnit.trim();
+  final isFlat = unit == 'mg/dose' ||
+      unit == 'g/dose' ||
+      unit == 'mcg/dose' ||
+      unit == 'units/dose';
+  final doseSegment = isFlat
+      ? '$doseRaw ${unit.replaceAll('/dose', '')}'
+      : '$doseRaw $unit';
+
+  final routeText = routeDetailCtrl.text.trim().isNotEmpty
+      ? routeDetailCtrl.text.trim()
+      : routeCtrl.text.trim();
+  final routeLower = routeCtrl.text.trim().toLowerCase();
+
+  final freq = freqCtrl.text.trim();
+  final ind = indicationCtrl.text.trim();
+  String freqPart = freq;
+  if (ind.isNotEmpty) {
+    if (freq.toUpperCase().contains('PRN')) {
+      freqPart = '$freq $ind';
+    } else if (isPrn) {
+      freqPart = freqPart.isEmpty ? 'PRN $ind' : '$freqPart PRN $ind';
+    } else {
+      freqPart = freqPart.isEmpty ? '($ind)' : '$freqPart ($ind)';
+    }
+  }
+
+  final dur = durationCtrl.text.trim();
+
+  if (unit.endsWith('/min') || unit.endsWith('/hr') || routeLower == 'iv infusion') {
+    final bagAmt = bagDrugCtrl.text.trim();
+    final bagVol = bagVolCtrl.text.trim();
+    final bagPart = (bagAmt.isNotEmpty && bagVol.isNotEmpty)
+        ? ' ($bagAmt mg + ${bagVol}cc $selectedDiluent)'
+        : '';
+    final maxVal = maxDoseCtrl.text.trim();
+    final maxPart = maxVal.isNotEmpty ? ' [Max $maxVal $selectedMaxUnit]' : '';
+    final durPart = dur.isNotEmpty ? ' — $dur' : '';
+    return '$name$strengthPart$bagPart: Start at $doseRaw $unit IV infusion$maxPart$durPart'
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  final durPart =
+      (dur.isNotEmpty && dur.toLowerCase() != 'continuous') ? ', $dur' : '';
+  return '$name$strengthPart: $doseSegment $routeText${freqPart.isEmpty ? "" : " $freqPart"}$durPart'
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+}
+const SizedBox(height: 12),
+Container(
+  width: double.infinity,
+  padding: const EdgeInsets.all(10),
+  decoration: BoxDecoration(
+    color: ClinicalColors.normalGreen.withOpacity(0.07),
+    borderRadius: BorderRadius.circular(8),
+    border: Border.all(color: ClinicalColors.normalGreen.withOpacity(0.45)),
+  ),
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        children: [
+          const Expanded(
+            child: Text(
+              "DOCTORS ORDER / SIG PREVIEW (SHOWN IN CHART & PDF)",
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: ClinicalColors.normalGreen,
+              ),
+            ),
+          ),
+          if (customSigEdited)
+            TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
+              onPressed: () => setModalState(() {
+                customSigEdited = false;
+                sigOverrideCtrl.text = buildLiveDoctorOrderSig();
+              }),
+              child: const Text('Reset Auto-Sig', style: TextStyle(fontSize: 11)),
+            ),
+        ],
+      ),
+      const SizedBox(height: 6),
+      TextField(
+        controller: sigOverrideCtrl,
+        maxLines: 2,
+        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+        onChanged: (_) => customSigEdited = true,
+        decoration: const InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: Colors.white,
+          hintText: 'Auto-generated Doctors Order line...',
+        ),
+      ),
+    ],
+  ),
+),
