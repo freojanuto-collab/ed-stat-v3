@@ -206,3 +206,83 @@ class MedOrderPreviewCard extends StatelessWidget {
     );
   }
 }
+// Controllers inside _openAddOrEditMedicationModal:
+final strengthCtrl = TextEditingController(text: existingStrength);
+final routeDetailCtrl = TextEditingController(text: existingRouteDetail);
+final durationCtrl = TextEditingController(text: existingDuration);
+final indicationCtrl = TextEditingController(text: existingIndication);
+bool isPrn = existingIsPrn;
+
+// 1. Strength / Preparation & Concentration (right below Generic / Brand Name):
+TextField(
+  controller: strengthCtrl,
+  onChanged: (_) => setModalState(() {}),
+  decoration: const InputDecoration(
+    labelText: 'Strength / Preparation (e.g., 500 mg/tab, 10 mg/tab 1 tab, 30 mg/0.3 mL)',
+    isDense: true,
+  ),
+),
+
+// 2. Specific Route / Administration (right below Route chips, e.g. PO, per NGT, IVTT, SQ):
+TextField(
+  controller: routeDetailCtrl,
+  onChanged: (_) => setModalState(() {}),
+  decoration: const InputDecoration(
+    labelText: 'Specific Route / Delivery (e.g., PO, per NGT, IVTT, SQ, IV)',
+    isDense: true,
+  ),
+),
+
+// 3. Duration / Stop Criteria (works for ALL routes, not just infusions):
+TextField(
+  controller: durationCtrl,
+  onChanged: (_) => setModalState(() {}),
+  decoration: const InputDecoration(
+    labelText: 'Duration / Stop Criteria (e.g., x 7 days, until stable, hold for BM ≥ 2x/day)',
+    isDense: true,
+  ),
+),
+
+// 4. PRN Toggle + Required Indication / Threshold:
+Row(
+  children: [
+    FilterChip(
+      label: const Text('PRN (As Needed)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+      selected: isPrn,
+      selectedColor: ClinicalColors.emergencyRed.withOpacity(0.14),
+      onSelected: (v) => setModalState(() => isPrn = v),
+    ),
+    const SizedBox(width: 8),
+    Expanded(
+      child: TextField(
+        controller: indicationCtrl,
+        onChanged: (_) => setModalState(() {}),
+        decoration: InputDecoration(
+          labelText: isPrn
+              ? 'Indication / Threshold (Required for PRN, e.g., mild pain, T ≥ 38°C)'
+              : 'Indication / Clinical Note (Optional, e.g., for BP control)',
+          isDense: true,
+        ),
+      ),
+    ),
+  ],
+),
+final freqText = freqCtrl.text.trim();
+final effectivePrn = isPrn || freqText.toUpperCase().contains('PRN');
+if (effectivePrn && indicationCtrl.text.trim().isEmpty) {
+  ScaffoldMessenger.of(ctx).showSnackBar(
+    const SnackBar(
+      content: Text('Indication / threshold is required for PRN medications.'),
+      backgroundColor: ClinicalColors.emergencyRed,
+    ),
+  );
+  return;
+}
+final metaSegments = <String>[
+  if (strengthCtrl.text.trim().isNotEmpty) 'strength:${strengthCtrl.text.trim()}',
+  if (routeDetailCtrl.text.trim().isNotEmpty) 'route_detail:${routeDetailCtrl.text.trim()}',
+  if (durationCtrl.text.trim().isNotEmpty) 'duration:${durationCtrl.text.trim()}',
+  if (indicationCtrl.text.trim().isNotEmpty) 'prn_reason:${indicationCtrl.text.trim()}',
+  if (freeNotesCtrl.text.trim().isNotEmpty) freeNotesCtrl.text.trim(),
+];
+final encodedNotes = metaSegments.join(' | ');
