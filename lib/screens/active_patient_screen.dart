@@ -335,6 +335,46 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     return (amtHr / bagUnitAmt) * bagMl;
   }
 
+  String _formatStandardMedLine(
+    CustomMedication med,
+    String name,
+    String doseSegment, {
+    bool isPrn = false,
+  }) {
+    final strength = _getMedMetaTag(med, 'strength:');
+    final strengthPart = strength.isNotEmpty ? ' ($strength)' : '';
+
+    final routeOverride = _getMedMetaTag(med, 'route_detail:');
+    final route = routeOverride.isNotEmpty ? routeOverride : med.route.trim();
+
+    final freq = med.frequency.trim();
+    final rawInd = _getMedMetaTag(med, 'prn_reason:');
+    final hasPrnInFreq = freq.toUpperCase().contains('PRN');
+
+    String freqPart = freq;
+    if (rawInd.isNotEmpty) {
+      if (hasPrnInFreq) {
+        freqPart = '$freq $rawInd';
+      } else if (rawInd.toUpperCase().startsWith('PRN')) {
+        freqPart = freqPart.isEmpty ? rawInd : '$freqPart $rawInd';
+      } else {
+        final isExplicitPrn = isPrn ||
+            med.notes.toLowerCase().contains('prn:true') ||
+            freqPart.isEmpty;
+        final indTag = isExplicitPrn ? 'PRN $rawInd' : '($rawInd)';
+        freqPart = freqPart.isEmpty ? indTag : '$freqPart $indTag';
+      }
+    }
+
+    final dur = _getMedMetaTag(med, 'duration:');
+    final durPart =
+        (dur.isNotEmpty && dur.toLowerCase() != 'continuous') ? ', $dur' : '';
+
+    return '$name$strengthPart: $doseSegment $route${freqPart.isEmpty ? "" : " $freqPart"}$durPart'
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
   List<String> _buildFormattedMedOrderLines(CustomMedication med,
       {double? overrideWeight}) {
     final pdfOverride = _getMedMetaTag(med, 'pdf_override:');
@@ -486,11 +526,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
             .trim()
       ];
     }
-    return [
-      '$name: $doseSegment ${med.route.trim()}$freqPart'
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .trim()
-    ];
+    return [_formatStandardMedLine(med, name, doseSegment)];
   }
 
   String _labKey(String lab) => lab.trim().toUpperCase();
@@ -2718,37 +2754,4 @@ class _MinimalSectionCard extends StatelessWidget {
       ),
     );
   }
-}
-String formatStandardMedLine(CustomMedication med, String name, String doseSegment) {
-  final strength = _getMedMetaTag(med, 'strength:');
-  final strengthPart = strength.isNotEmpty ? ' ($strength)' : '';
-
-  final routeOverride = _getMedMetaTag(med, 'route_detail:');
-  final route = routeOverride.isNotEmpty ? routeOverride : med.route.trim();
-
-  final freq = med.frequency.trim();
-  final rawInd = _getMedMetaTag(med, 'prn_reason:');
-  final hasPrnInFreq = freq.toUpperCase().contains('PRN');
-
-  String freqPart = freq;
-  if (rawInd.isNotEmpty) {
-    if (hasPrnInFreq) {
-      freqPart = '$freq $rawInd';
-    } else if (rawInd.toUpperCase().startsWith('PRN')) {
-      freqPart = freqPart.isEmpty ? rawInd : '$freqPart $rawInd';
-    } else {
-      // If user marked PRN without writing "PRN" in frequency, prefix PRN; otherwise append reason/threshold
-      final isExplicitPrn = med.notes.toLowerCase().contains('prn:true') ||
-          freqPart.isEmpty;
-      final indTag = isExplicitPrn ? 'PRN $rawInd' : '($rawInd)';
-      freqPart = freqPart.isEmpty ? indTag : '$freqPart $indTag';
-    }
-  }
-
-  final dur = _getMedMetaTag(med, 'duration:');
-  final durPart = (dur.isNotEmpty && dur.toLowerCase() != 'continuous') ? ', $dur' : '';
-
-  return '$name$strengthPart: $doseSegment $route${freqPart.isEmpty ? "" : " $freqPart"}$durPart'
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
 }
