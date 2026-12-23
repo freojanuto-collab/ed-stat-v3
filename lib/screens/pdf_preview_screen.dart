@@ -42,7 +42,26 @@ class PdfPreviewScreen extends StatelessWidget {
     this.labUnitOrder = const ['poct', 'laboratory', 'radiology', 'respiratory'],
   });
 
-  _PdfLabUnit _classifyLabUnit(String item) {
+  Map<String, _PdfLabUnit> _decodeLabOverrides() {
+    final raw = (orderSet.secondarySurvey['lab_unit_overrides'] ?? '').trim();
+    final map = <String, _PdfLabUnit>{};
+    if (raw.isEmpty) return map;
+    for (final part in raw.split('|')) {
+      final idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      final key = part.substring(0, idx).trim().toUpperCase();
+      final unitName = part.substring(idx + 1).trim().toLowerCase();
+      for (final u in _PdfLabUnit.values) {
+        if (u.name == unitName) {
+          map[key] = u;
+          break;
+        }
+      }
+    }
+    return map;
+  }
+
+  _PdfLabUnit _classifyLabUnitByKeyword(String item) {
     final s = item.trim().toUpperCase();
     if (s.contains('ECG') ||
         s.contains('POCUS') ||
@@ -68,6 +87,12 @@ class PdfPreviewScreen extends StatelessWidget {
       return _PdfLabUnit.radiology;
     }
     return _PdfLabUnit.laboratory;
+  }
+
+  _PdfLabUnit _classifyLabUnit(String item, Map<String, _PdfLabUnit> overrides) {
+    final override = overrides[item.trim().toUpperCase()];
+    if (override != null) return override;
+    return _classifyLabUnitByKeyword(item);
   }
 
   String _labUnitLabel(_PdfLabUnit unit) {
@@ -217,13 +242,14 @@ class PdfPreviewScreen extends StatelessWidget {
         .map(_resolveWeight)
         .toList();
 
+    final labOverrides = _decodeLabOverrides();
     final groupedLabs = <_PdfLabUnit, List<String>>{
       for (final u in _PdfLabUnit.values) u: <String>[],
     };
     for (final rawLab in orderSet.labsSelected) {
       final lab = rawLab.trim();
       if (lab.isEmpty) continue;
-      groupedLabs[_classifyLabUnit(lab)]!.add(lab);
+      groupedLabs[_classifyLabUnit(lab, labOverrides)]!.add(lab);
     }
     final orderedUnits = _resolvedUnitOrder();
 
@@ -687,37 +713,4 @@ class PdfPreviewScreen extends StatelessWidget {
       ),
     );
   }
-}
-Map<String, _PdfLabUnit> _decodeLabOverrides() {
-  final raw = (orderSet.secondarySurvey['lab_unit_overrides'] ?? '').trim();
-  final map = <String, _PdfLabUnit>{};
-  if (raw.isEmpty) return map;
-  for (final part in raw.split('|')) {
-    final idx = part.indexOf('=');
-    if (idx <= 0) continue;
-    final key = part.substring(0, idx).trim().toUpperCase();
-    final unitName = part.substring(idx + 1).trim().toLowerCase();
-    for (final u in _PdfLabUnit.values) {
-      if (u.name == unitName) {
-        map[key] = u;
-        break;
-      }
-    }
-  }
-  return map;
-}
-
-_PdfLabUnit _classifyLabUnit(String item, Map<String, _PdfLabUnit> overrides) {
-  final override = overrides[item.trim().toUpperCase()];
-  if (override != null) return override;
-  return _classifyLabUnitByKeyword(item); // your existing keyword logic
-}
-final labOverrides = _decodeLabOverrides();
-final groupedLabs = <_PdfLabUnit, List<String>>{
-  for (final u in _PdfLabUnit.values) u: <String>[],
-};
-for (final rawLab in orderSet.labsSelected) {
-  final lab = rawLab.trim();
-  if (lab.isEmpty) continue;
-  groupedLabs[_classifyLabUnit(lab, labOverrides)]!.add(lab);
 }
