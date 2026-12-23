@@ -68,17 +68,10 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      - name: Package Pages Artifact
-        run: |
-          mkdir -p _pages_artifact
-          tar -cvf _pages_artifact/artifact.tar -C build/web .
-
       - name: Upload Pages Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-pages-artifact@v3
         with:
-          name: github-pages
-          path: _pages_artifact/artifact.tar
-          retention-days: 1
+          path: build/web
 
       - name: Deploy to GitHub Pages
         id: deployment
