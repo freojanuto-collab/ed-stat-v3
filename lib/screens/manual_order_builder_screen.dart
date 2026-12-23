@@ -480,8 +480,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     final routeLower = med.route.trim().toLowerCase();
 
     final strengthPrep = _getMedMetaTag(med, 'strength:');
-    final strengthPart =
-        strengthPrep.isEmpty ? '' : ' ($strengthPrep)';
+    final strengthPart = strengthPrep.isEmpty ? '' : ' ($strengthPrep)';
 
     final bagDrug = _getMedMetaTag(med, 'bag_drug:');
     final bagVol = _getMedMetaTag(med, 'bag_vol:');
@@ -494,11 +493,14 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
 
     final freq = med.frequency.trim();
     final prnReason = _getMedMetaTag(med, 'prn_reason:');
+    final isStatOrder = med.isEmergency ||
+        routeLower.contains('bolus') ||
+        freq.toUpperCase().contains('STAT');
     String schedulePart = '';
-    if (med.isStat && freq.isEmpty) {
+    if (isStatOrder && freq.isEmpty) {
       schedulePart = 'STAT';
     } else if (freq.isNotEmpty) {
-      schedulePart = med.isStat && !freq.toUpperCase().contains('STAT')
+      schedulePart = isStatOrder && !freq.toUpperCase().contains('STAT')
           ? '$freq STAT'
           : freq;
     }
