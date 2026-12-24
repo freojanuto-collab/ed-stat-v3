@@ -285,6 +285,49 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     return '';
   }
 
+  String _extractFreeClinicalNotes(CustomMedication med) {
+    final parts = <String>[];
+    for (final seg in med.notes.split('|')) {
+      final s = seg.trim();
+      if (s.isEmpty) continue;
+      final lower = s.toLowerCase();
+      if (lower.startsWith('strength:') ||
+          lower.startsWith('route_detail:') ||
+          lower.startsWith('duration:') ||
+          lower.startsWith('prn_reason:') ||
+          lower.startsWith('pdf_override:') ||
+          lower.startsWith('hold:') ||
+          lower.startsWith('bag_')) {
+        continue;
+      }
+      parts.add(s);
+    }
+    return parts.join('; ');
+  }
+
+  String _normalizeRoute(String rawRoute) {
+    final r = rawRoute.trim();
+    switch (r.toLowerCase()) {
+      case 'tablet/capsule':
+      case 'tablet':
+      case 'capsule':
+      case 'syrup/suspension':
+      case 'oral':
+        return 'PO';
+      case 'iv push':
+      case 'vial':
+        return 'IV';
+      case 'iv infusion':
+        return 'IV infusion';
+      case 'iv bolus + infusion':
+        return 'IV bolus + infusion';
+      case 'nebulization':
+        return 'via nebulization';
+      default:
+        return r;
+    }
+  }
+
   String _extractInfusionDuration(CustomMedication med) {
     final val = _getMedMetaTag(med, 'duration:');
     return val.isNotEmpty ? val : 'Continuous';
@@ -335,17 +378,63 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     return (amtHr / bagUnitAmt) * bagMl;
   }
 
+  String _formatStrengthAndCount(
+    CustomMedication med,
+    double doseVal,
+    String baseUnit,
+  ) {
+    final tagStrength = _getMedMetaTag(med, 'strength:');
+    final routeLower = med.route.trim().toLowerCase();
+    final isTabletOrCap = routeLower.contains('tablet') ||
+        routeLower.contains('capsule') ||
+        tagStrength.toLowerCase().contains('tab') ||
+        tagStrength.toLowerCase().contains('cap');
+
+    double? unitStrength = double.tryParse(
+      RegExp(r'(\d+(?:\.\d+)?)').firstMatch(tagStrength)?.group(1) ?? '',
+    );
+    if ((unitStrength == null || unitStrength <= 0) && med.stockMg > 0) {
+      unitStrength = med.stockMg;
+    }
+
+    final formNoun = routeLower.contains('capsule') ||
+            tagStrength.toLowerCase().contains('cap')
+        ? 'capsule'
+        : 'tablet';
+
+    if (isTabletOrCap &&
+        unitStrength != null &&
+        unitStrength > 0 &&
+        (baseUnit == 'mg' || baseUnit == 'mcg' || baseUnit == 'g')) {
+      final count = doseVal / unitStrength;
+      final isWholeish = (count - count.round()).abs() < 0.05;
+      if (isWholeish && count > 0) {
+        final n = count.round();
+        final unitLabel = n == 1 ? formNoun : '${formNoun}s';
+        final strengthLabel = tagStrength.isNotEmpty
+            ? tagStrength
+            : '${_cleanNumber(unitStrength)} $baseUnit/$formNoun';
+        return '$n $unitLabel ($strengthLabel)';
+      }
+    }
+    return tagStrength.isNotEmpty ? '($tagStrength)' : '';
+  }
+
   String _formatStandardMedLine(
     CustomMedication med,
     String name,
     String doseSegment, {
+    double? computedDoseValue,
+    String? computedBaseUnit,
     bool isPrn = false,
   }) {
-    final strength = _getMedMetaTag(med, 'strength:');
-    final strengthPart = strength.isNotEmpty ? ' ($strength)' : '';
+    final cleanVal = computedDoseValue ?? med.doseValue;
+    final baseUnit = computedBaseUnit ?? _baseMassUnit(med.doseUnit);
+    final unitCountPart = _formatStrengthAndCount(med, cleanVal, baseUnit);
 
     final routeOverride = _getMedMetaTag(med, 'route_detail:');
-    final route = routeOverride.isNotEmpty ? routeOverride : med.route.trim();
+    final route =
+        routeOverride.isNotEmpty ? routeOverride : _normalizeRoute(med.route);
 
     final freq = med.frequency.trim();
     final rawInd = _getMedMetaTag(med, 'prn_reason:');
@@ -370,7 +459,18 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     final durPart =
         (dur.isNotEmpty && dur.toLowerCase() != 'continuous') ? ', $dur' : '';
 
-    return '$name$strengthPart: $doseSegment $route${freqPart.isEmpty ? "" : " $freqPart"}$durPart'
+    final holdNote = _getMedMetaTag(med, 'hold:');
+    final freeNotes = _extractFreeClinicalNotes(med);
+    final tailParts = <String>[
+      if (freeNotes.isNotEmpty) freeNotes,
+      if (holdNote.isNotEmpty) 'hold $holdNote',
+    ];
+    final tailPart = tailParts.isEmpty ? '' : ' (${tailParts.join('; ')})';
+
+    final doseWithCount =
+        unitCountPart.isEmpty ? doseSegment : '$doseSegment, $unitCountPart';
+
+    return '$name: $doseWithCount $route${freqPart.isEmpty ? "" : " $freqPart"}$durPart$tailPart'
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
   }
@@ -491,6 +591,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
         unitLower == 'mcg/dose' ||
         unitLower == 'units/dose';
     String doseSegment;
+    double computedDoseVal = med.doseValue;
     if (isFlat) {
       doseSegment = '$cleanVal ${unitLower == 'g/dose' ? 'g' : massUnit}';
     } else if (wt != null &&
@@ -502,19 +603,21 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       if (med.maxDailyMg > 0 && totalVal > med.maxDailyMg) {
         totalVal = med.maxDailyMg;
       }
+      computedDoseVal = double.parse(totalVal.toStringAsFixed(1));
       final volStr = med.stockMg > 0
           ? ' (${((totalVal / med.stockMg) * med.stockMl).toStringAsFixed(1)} mL)'
           : '';
       doseSegment =
-          '${_cleanNumber(double.parse(totalVal.toStringAsFixed(1)))} $massUnit$volStr ($cleanVal ${med.doseUnit})';
+          '${_cleanNumber(computedDoseVal)} $massUnit$volStr ($cleanVal ${med.doseUnit})';
     } else if (wt != null && wt > 0 && unitLower == 'mg/kg/day') {
       final div = med.dividesPerDay > 0 ? med.dividesPerDay : 1;
       final perDoseMg = (med.doseValue * wt) / div;
+      computedDoseVal = double.parse(perDoseMg.toStringAsFixed(1));
       final volStr = med.stockMg > 0
           ? ' (${((perDoseMg / med.stockMg) * med.stockMl).toStringAsFixed(1)} mL)'
           : '';
       doseSegment =
-          '${_cleanNumber(double.parse(perDoseMg.toStringAsFixed(1)))} mg$volStr ($cleanVal mg/kg/day)';
+          '${_cleanNumber(computedDoseVal)} mg$volStr ($cleanVal mg/kg/day)';
     } else {
       doseSegment = '$cleanVal ${med.doseUnit}';
     }
@@ -526,7 +629,15 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
             .trim()
       ];
     }
-    return [_formatStandardMedLine(med, name, doseSegment)];
+    return [
+      _formatStandardMedLine(
+        med,
+        name,
+        doseSegment,
+        computedDoseValue: computedDoseVal,
+        computedBaseUnit: massUnit,
+      )
+    ];
   }
 
   String _labKey(String lab) => lab.trim().toUpperCase();
