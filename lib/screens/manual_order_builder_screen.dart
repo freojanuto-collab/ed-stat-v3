@@ -424,6 +424,47 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     return val.isNotEmpty ? val : 'Continuous';
   }
 
+  String _extractFreeClinicalNotes(CustomMedication med) {
+    final parts = <String>[];
+    for (final seg in med.notes.split('|')) {
+      final s = seg.trim();
+      if (s.isEmpty) continue;
+      final lower = s.toLowerCase();
+      if (lower.startsWith('strength:') ||
+          lower.startsWith('route_detail:') ||
+          lower.startsWith('duration:') ||
+          lower.startsWith('course:') ||
+          lower.startsWith('prn_reason:') ||
+          lower.startsWith('pdf_override:') ||
+          lower.startsWith('hold:') ||
+          lower.startsWith('instructions:') ||
+          lower.startsWith('bag_drug:') ||
+          lower.startsWith('bag_vol:') ||
+          lower.startsWith('bag_amt:') ||
+          lower.startsWith('bag_ml:') ||
+          lower.startsWith('bag_diluent:') ||
+          lower.startsWith('diluent:') ||
+          lower.startsWith('inf_rate:') ||
+          lower.startsWith('inf_unit:') ||
+          lower.startsWith('inf_max:') ||
+          lower.startsWith('inf_max_unit:') ||
+          lower.startsWith('maxunit:')) {
+        continue;
+      }
+      parts.add(s);
+    }
+    return parts.join('; ');
+  }
+
+  String _baseMassUnit(String u) {
+    final l = u.toLowerCase();
+    if (l.startsWith('units')) return 'units';
+    if (l.startsWith('mcg')) return 'mcg';
+    if (l.startsWith('meq')) return 'mEq';
+    if (l.startsWith('g/')) return 'g';
+    return 'mg';
+  }
+
   String _formatMedDisplayTitle(CustomMedication med) {
     final g = med.genericName.trim();
     final b = med.brandName.trim();
@@ -451,6 +492,8 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     final r = rawRoute.trim();
     switch (r.toLowerCase()) {
       case 'tablet/capsule':
+      case 'tablet':
+      case 'capsule':
       case 'syrup/suspension':
       case 'oral':
         return 'PO';
@@ -468,7 +511,49 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     }
   }
 
-  String _formatBankLine(CustomMedication med) {
+  String _formatStrengthAndCount(
+    CustomMedication med,
+    double doseVal,
+    String baseUnit,
+  ) {
+    final tagStrength = _getMedMetaTag(med, 'strength:');
+    final routeLower = med.route.trim().toLowerCase();
+    final isTabletOrCap = routeLower.contains('tablet') ||
+        routeLower.contains('capsule') ||
+        tagStrength.toLowerCase().contains('tab') ||
+        tagStrength.toLowerCase().contains('cap');
+
+    double? unitStrength = double.tryParse(
+      RegExp(r'(\d+(?:\.\d+)?)').firstMatch(tagStrength)?.group(1) ?? '',
+    );
+    if ((unitStrength == null || unitStrength <= 0) && med.stockMg > 0) {
+      unitStrength = med.stockMg;
+    }
+
+    final formNoun = routeLower.contains('capsule') ||
+            tagStrength.toLowerCase().contains('cap')
+        ? 'capsule'
+        : 'tablet';
+
+    if (isTabletOrCap &&
+        unitStrength != null &&
+        unitStrength > 0 &&
+        (baseUnit == 'mg' || baseUnit == 'mcg' || baseUnit == 'g')) {
+      final count = doseVal / unitStrength;
+      final isWholeish = (count - count.round()).abs() < 0.05;
+      if (isWholeish && count > 0) {
+        final n = count.round();
+        final unitLabel = n == 1 ? formNoun : '${formNoun}s';
+        final strengthLabel = tagStrength.isNotEmpty
+            ? tagStrength
+            : '${_cleanNumber(unitStrength)} $baseUnit/$formNoun';
+        return '$n $unitLabel ($strengthLabel)';
+      }
+    }
+    return tagStrength.isNotEmpty ? '($tagStrength)' : '';
+  }
+
+  String _formatBankLine(CustomMedication med, {required bool isStatTarget}) {
     final override = _getMedMetaTag(med, 'pdf_override:');
     if (override.isNotEmpty) return override;
 
@@ -476,40 +561,47 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     final cleanVal = _cleanNumber(med.doseValue);
     final unitTrim = med.doseUnit.trim();
     final unitLower = unitTrim.toLowerCase();
-    final route = _normalizeRoute(med.route);
+    final baseUnit = _baseMassUnit(unitTrim);
+
+    final routeOverride = _getMedMetaTag(med, 'route_detail:');
+    final route =
+        routeOverride.isNotEmpty ? routeOverride : _normalizeRoute(med.route);
     final routeLower = med.route.trim().toLowerCase();
 
-    final strengthPrep = _getMedMetaTag(med, 'strength:');
-    final strengthPart = strengthPrep.isEmpty ? '' : ' ($strengthPrep)';
+    final isFlat = unitLower == 'mg/dose' ||
+        unitLower == 'g/dose' ||
+        unitLower == 'mcg/dose' ||
+        unitLower == 'units/dose' ||
+        unitLower == 'meq/dose';
+    final doseSegment = isFlat
+        ? '$cleanVal ${unitLower == 'g/dose' ? 'g' : baseUnit}'
+        : '$cleanVal $unitTrim';
 
-    final bagDrug = _getMedMetaTag(med, 'bag_drug:');
-    final bagVol = _getMedMetaTag(med, 'bag_vol:');
-    final diluent = _getMedMetaTag(med, 'diluent:');
-    final bagParts = <String>[];
-    if (bagDrug.isNotEmpty) bagParts.add(bagDrug);
-    if (bagVol.isNotEmpty) bagParts.add('$bagVol mL');
-    if (diluent.isNotEmpty) bagParts.add(diluent);
-    final bagPart = bagParts.isEmpty ? '' : ' in ${bagParts.join(' ')}';
+    final unitCountPart = _formatStrengthAndCount(med, med.doseValue, baseUnit);
+    final doseWithCount =
+        unitCountPart.isEmpty ? doseSegment : '$doseSegment, $unitCountPart';
 
     final freq = med.frequency.trim();
     final prnReason = _getMedMetaTag(med, 'prn_reason:');
-    final isStatOrder = med.isEmergency ||
+    final isStatOrder = isStatTarget ||
+        med.isEmergency ||
         routeLower.contains('bolus') ||
         freq.toUpperCase().contains('STAT');
-    String schedulePart = '';
-    if (isStatOrder && freq.isEmpty) {
-      schedulePart = 'STAT';
-    } else if (freq.isNotEmpty) {
-      schedulePart = isStatOrder && !freq.toUpperCase().contains('STAT')
-          ? '$freq STAT'
-          : freq;
-    }
+
+    String schedulePart = freq;
     if (prnReason.isNotEmpty) {
-      final cleanedPrn = prnReason.toUpperCase().startsWith('PRN')
-          ? prnReason
-          : 'PRN $prnReason';
-      schedulePart =
-          schedulePart.isEmpty ? cleanedPrn : '$schedulePart $cleanedPrn';
+      if (freq.toUpperCase().contains('PRN')) {
+        schedulePart = '$freq $prnReason';
+      } else if (prnReason.toUpperCase().startsWith('PRN')) {
+        schedulePart = schedulePart.isEmpty ? prnReason : '$schedulePart $prnReason';
+      } else {
+        final isExplicitPrn =
+            med.notes.toLowerCase().contains('prn:true') || schedulePart.isEmpty;
+        final indTag = isExplicitPrn ? 'PRN $prnReason' : '($prnReason)';
+        schedulePart = schedulePart.isEmpty ? indTag : '$schedulePart $indTag';
+      }
+    } else if (isStatOrder && !freq.toUpperCase().contains('STAT')) {
+      schedulePart = schedulePart.isEmpty ? 'STAT' : '$schedulePart STAT';
     }
 
     final courseDur = _getMedMetaTag(med, 'course:');
@@ -518,41 +610,45 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     if (courseDur.isNotEmpty) {
       durationPart = courseDur.toLowerCase().startsWith('x ') ||
               courseDur.toLowerCase().startsWith('for ')
-          ? courseDur
-          : 'x $courseDur';
-    } else if (routeLower.contains('infusion') && infDur.isNotEmpty) {
-      durationPart = '($infDur)';
+          ? ', $courseDur'
+          : ', x $courseDur';
+    } else if (routeLower.contains('infusion') &&
+        infDur.isNotEmpty &&
+        infDur.toLowerCase() != 'continuous') {
+      durationPart = ', $infDur';
     }
 
     final instructions = _getMedMetaTag(med, 'instructions:');
     final holdNote = _getMedMetaTag(med, 'hold:');
-    final tailNotes = <String>[];
-    if (instructions.isNotEmpty) tailNotes.add(instructions);
-    if (holdNote.isNotEmpty) tailNotes.add('Hold $holdNote');
-    final tailPart = tailNotes.isEmpty ? '' : ' — ${tailNotes.join('; ')}';
-
-    final isFlat = unitLower == 'mg/dose' ||
-        unitLower == 'g/dose' ||
-        unitLower == 'mcg/dose' ||
-        unitLower == 'units/dose' ||
-        unitLower == 'meq/dose';
-    final doseText = isFlat
-        ? '$cleanVal ${unitTrim.replaceAll('/dose', '').trim()}'
-        : '$cleanVal $unitTrim';
+    final freeNotes = _extractFreeClinicalNotes(med);
+    final tailParts = <String>[
+      if (instructions.isNotEmpty) instructions,
+      if (freeNotes.isNotEmpty) freeNotes,
+      if (holdNote.isNotEmpty) 'hold $holdNote',
+    ];
+    final tailPart = tailParts.isEmpty ? '' : ' (${tailParts.join('; ')})';
 
     if (unitLower.endsWith('/min') || unitLower.endsWith('/hr')) {
-      return '$name$strengthPart$bagPart $route at $doseText $schedulePart $durationPart$tailPart'
+      final bagDrug = _getMedMetaTag(med, 'bag_drug:');
+      final bagVol = _getMedMetaTag(med, 'bag_vol:');
+      final diluent = _getMedMetaTag(med, 'diluent:');
+      final bagParts = <String>[];
+      if (bagDrug.isNotEmpty) bagParts.add(bagDrug);
+      if (bagVol.isNotEmpty) bagParts.add('$bagVol mL');
+      if (diluent.isNotEmpty) bagParts.add(diluent);
+      final bagPart = bagParts.isEmpty ? '' : ' (${bagParts.join(' / ')})';
+      return '$name$bagPart: Start at $doseSegment $route${schedulePart.isEmpty ? "" : " $schedulePart"}$durationPart$tailPart'
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
     }
 
-    return '$name $doseText$strengthPart$bagPart $route $schedulePart $durationPart$tailPart'
+    return '$name: $doseWithCount $route${schedulePart.isEmpty ? "" : " $schedulePart"}$durationPart$tailPart'
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
   }
 
   void _addFromBankToTarget(CustomMedication med, {required bool isStat}) {
-    final line = _formatBankLine(med);
+    final line = _formatBankLine(med, isStatTarget: isStat);
     setState(() {
       if (isStat) {
         _draft.statMedications.add(line);
