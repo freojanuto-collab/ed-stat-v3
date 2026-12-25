@@ -448,10 +448,21 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
           lower.startsWith('inf_unit:') ||
           lower.startsWith('inf_max:') ||
           lower.startsWith('inf_max_unit:') ||
-          lower.startsWith('maxunit:')) {
+          lower.startsWith('maxunit:') ||
+          lower.startsWith('reference:')) {
         continue;
       }
-      parts.add(s);
+      final cleaned = s
+          .replaceAll(
+            RegExp(r'\(?reference:[^)]*\)?', caseSensitive: false),
+            '',
+          )
+          .replaceAll(
+            RegExp(r'\b(jauod|polbos|anst)\b', caseSensitive: false),
+            '',
+          )
+          .trim();
+      if (cleaned.isNotEmpty) parts.add(cleaned);
     }
     return parts.join('; ');
   }
@@ -593,7 +604,8 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
       if (freq.toUpperCase().contains('PRN')) {
         schedulePart = '$freq $prnReason';
       } else if (prnReason.toUpperCase().startsWith('PRN')) {
-        schedulePart = schedulePart.isEmpty ? prnReason : '$schedulePart $prnReason';
+        schedulePart =
+            schedulePart.isEmpty ? prnReason : '$schedulePart $prnReason';
       } else {
         final isExplicitPrn =
             med.notes.toLowerCase().contains('prn:true') || schedulePart.isEmpty;
@@ -645,6 +657,53 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     return '$name: $doseWithCount $route${schedulePart.isEmpty ? "" : " $schedulePart"}$durationPart$tailPart'
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
+  }
+
+  Future<void> _editOrderLineDialog({
+    required String title,
+    required String initialValue,
+    required ValueChanged<String> onSave,
+  }) async {
+    final ctrl = TextEditingController(text: initialValue);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        content: SizedBox(
+          width: 540,
+          child: TextField(
+            controller: ctrl,
+            maxLines: 3,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: "Doctor's Order / SIG Line",
+              isDense: true,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: ClinicalColors.normalGreen,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Save Line'),
+          ),
+        ],
+      ),
+    );
+
+    final nextText = ctrl.text.trim();
+    ctrl.dispose();
+    if (saved == true && mounted && nextText.isNotEmpty) {
+      onSave(nextText);
+    }
   }
 
   void _addFromBankToTarget(CustomMedication med, {required bool isStat}) {
@@ -1075,6 +1134,8 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     required String manualHint,
     required VoidCallback onAddManual,
     required void Function(int) onRemoveAt,
+    void Function(int index, String newLine)? onEditAt,
+    String editTitle = 'Edit Order Line',
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1138,7 +1199,20 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                           child: Text('• ${e.value}'),
                         ),
                       ),
+                      if (onEditAt != null)
+                        IconButton(
+                          tooltip: 'Edit order line',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.edit_outlined, size: 15),
+                          onPressed: () => _editOrderLineDialog(
+                            title: editTitle,
+                            initialValue: e.value,
+                            onSave: (nextLine) =>
+                                setState(() => onEditAt(e.key, nextLine)),
+                          ),
+                        ),
                       IconButton(
+                        tooltip: 'Remove order line',
                         visualDensity: VisualDensity.compact,
                         icon: const Icon(Icons.close, size: 15),
                         onPressed: () => onRemoveAt(e.key),
@@ -1410,6 +1484,9 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                   manualCtrl: _statManualCtrl,
                   manualHint: 'Manual STAT Medication Order Line...',
                   onAddManual: _addManualStat,
+                  editTitle: 'Edit STAT Medication SIG',
+                  onEditAt: (idx, nextLine) =>
+                      _draft.statMedications[idx] = nextLine,
                   onRemoveAt: (idx) =>
                       setState(() => _draft.statMedications.removeAt(idx)),
                 ),
@@ -1468,6 +1545,18 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                                     ),
                                   ),
                                   IconButton(
+                                    tooltip: 'Edit IV fluid line',
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.edit_outlined,
+                                        size: 15),
+                                    onPressed: () => _editOrderLineDialog(
+                                      title: 'Edit IV Fluid Line',
+                                      initialValue: e.value,
+                                      onSave: (nextLine) => setState(
+                                          () => _draft.ivFluids[e.key] = nextLine),
+                                    ),
+                                  ),
+                                  IconButton(
                                     visualDensity: VisualDensity.compact,
                                     icon: const Icon(Icons.close, size: 15),
                                     onPressed: () => setState(
@@ -1494,6 +1583,9 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                   manualCtrl: _maintManualCtrl,
                   manualHint: 'Manual Maintenance / PRN Order Line...',
                   onAddManual: _addManualMaint,
+                  editTitle: 'Edit Maintenance / PRN Medication SIG',
+                  onEditAt: (idx, nextLine) =>
+                      _draft.maintenanceMedications[idx] = nextLine,
                   onRemoveAt: (idx) => setState(
                       () => _draft.maintenanceMedications.removeAt(idx)),
                 ),
@@ -1537,6 +1629,17 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                         (e) => Row(
                           children: [
                             Expanded(child: Text('• ${e.value}')),
+                            IconButton(
+                              tooltip: 'Edit special order',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.edit_outlined, size: 15),
+                              onPressed: () => _editOrderLineDialog(
+                                title: 'Edit Special Order',
+                                initialValue: e.value,
+                                onSave: (nextLine) => setState(
+                                    () => _draft.specialOrders[e.key] = nextLine),
+                              ),
+                            ),
                             IconButton(
                               visualDensity: VisualDensity.compact,
                               icon: const Icon(Icons.close, size: 15),
