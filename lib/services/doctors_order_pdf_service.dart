@@ -4,6 +4,39 @@ import 'package:pdf/widgets.dart' as pw;
 import '../models/order_set_model.dart';
 
 class DoctorsOrderPdfService {
+  static String _formatHeadToToeSummary(Map<String, dynamic> secondary) {
+    const labels = {
+      'general': 'General',
+      'neuro': 'Neuro/Psych',
+      'heent': 'HEENT',
+      'neck_cspine': 'Neck/C-spine',
+      'respiratory': 'Respiratory',
+      'cardiac': 'Cardiac',
+      'abdomen': 'Abdomen',
+      'pelvis': 'Pelvis',
+      'gu_rectal': 'GU/Rectal',
+      'msk': 'MSK',
+      'skin': 'Skin',
+    };
+
+    final normalKeys = (secondary['head_to_toe_normal_systems'] ?? '')
+        .toString()
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final normalText =
+        normalKeys.map((k) => '${labels[k] ?? k} (N)').join(', ');
+    final abnormalText =
+        (secondary['head_to_toe_abnormal'] ?? '').toString().trim();
+
+    final parts = <String>[
+      if (normalText.isNotEmpty) 'Normal: $normalText',
+      if (abnormalText.isNotEmpty) 'Abnormal/Positive (L/R): $abnormalText',
+    ];
+    return parts.join(' | ');
+  }
+
   static Future<Uint8List> buildDoctorsOrderPdf({
     required String facilityTitle,
     required String patientName,
@@ -25,6 +58,7 @@ class DoctorsOrderPdfService {
     final infTime = orderSet.attendingInformedTime.trim().isEmpty
         ? "________"
         : orderSet.attendingInformedTime.trim();
+    final headToToeSummary = _formatHeadToToeSummary(orderSet.secondarySurvey);
 
     pdf.addPage(
       pw.MultiPage(
@@ -174,6 +208,13 @@ class DoctorsOrderPdfService {
                         pw.Text(
                             "E (Events): ${orderSet.secondarySurvey['events'] ?? ''}",
                             style: const pw.TextStyle(fontSize: 8)),
+                        if (headToToeSummary.isNotEmpty) ...[
+                          pw.SizedBox(height: 4),
+                          pw.Text(
+                            "Head-to-Toe: $headToToeSummary",
+                            style: const pw.TextStyle(fontSize: 8),
+                          ),
+                        ],
                         if (orderSet.reassessmentNote.trim().isNotEmpty) ...[
                           pw.SizedBox(height: 8),
                           pw.Text("REASSESSMENT / RESPONSE TO CARE:",
