@@ -42,6 +42,39 @@ class PdfPreviewScreen extends StatelessWidget {
     this.labUnitOrder = const ['poct', 'laboratory', 'radiology', 'respiratory'],
   });
 
+  String _formatHeadToToeSummary(Map<String, dynamic> secondary) {
+    const labels = {
+      'general': 'General',
+      'neuro': 'Neuro/Psych',
+      'heent': 'HEENT',
+      'neck_cspine': 'Neck/C-spine',
+      'respiratory': 'Respiratory',
+      'cardiac': 'Cardiac',
+      'abdomen': 'Abdomen',
+      'pelvis': 'Pelvis',
+      'gu_rectal': 'GU/Rectal',
+      'msk': 'MSK',
+      'skin': 'Skin',
+    };
+
+    final normalKeys = (secondary['head_to_toe_normal_systems'] ?? '')
+        .toString()
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final normalText =
+        normalKeys.map((k) => '${labels[k] ?? k} (N)').join(', ');
+    final abnormalText =
+        (secondary['head_to_toe_abnormal'] ?? '').toString().trim();
+
+    final parts = <String>[
+      if (normalText.isNotEmpty) 'Normal: $normalText',
+      if (abnormalText.isNotEmpty) 'Abnormal/Positive (L/R): $abnormalText',
+    ];
+    return parts.join(' | ');
+  }
+
   Map<String, _PdfLabUnit> _decodeLabOverrides() {
     final raw = (orderSet.secondarySurvey['lab_unit_overrides'] ?? '').trim();
     final map = <String, _PdfLabUnit>{};
@@ -263,6 +296,7 @@ class PdfPreviewScreen extends StatelessWidget {
 
     final symptomsClean =
         _cleanSymptomsText(orderSet.secondarySurvey['symptoms'] ?? '');
+    final headToToeSummary = _formatHeadToToeSummary(orderSet.secondarySurvey);
     final prevLabsText =
         (orderSet.secondarySurvey['previous_labs'] ?? '').trim();
     final effectiveRefusalNote = _resolveRefusalNote(dispositionText);
@@ -536,6 +570,8 @@ class PdfPreviewScreen extends StatelessWidget {
                               .isNotEmpty)
                             bulletLine(
                                 'E: ${orderSet.secondarySurvey["events"]}'),
+                          if (headToToeSummary.isNotEmpty)
+                            bulletLine('Head-to-Toe: $headToToeSummary'),
                           sectionHeader(
                               '3. PREVIOUS LABORATORIES & IMAGING:'),
                           bulletLine(
