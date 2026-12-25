@@ -148,6 +148,39 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
         neuro.contains('gcs 3');
   }
 
+  String _formatHeadToToeSummary(Map<String, dynamic> secondary) {
+    const labels = {
+      'general': 'General',
+      'neuro': 'Neuro/Psych',
+      'heent': 'HEENT',
+      'neck_cspine': 'Neck/C-spine',
+      'respiratory': 'Respiratory',
+      'cardiac': 'Cardiac',
+      'abdomen': 'Abdomen',
+      'pelvis': 'Pelvis',
+      'gu_rectal': 'GU/Rectal',
+      'msk': 'MSK',
+      'skin': 'Skin',
+    };
+
+    final normalKeys = (secondary['head_to_toe_normal_systems'] ?? '')
+        .toString()
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final normalText =
+        normalKeys.map((k) => '${labels[k] ?? k} (N)').join(', ');
+    final abnormalText =
+        (secondary['head_to_toe_abnormal'] ?? '').toString().trim();
+
+    final parts = <String>[
+      if (normalText.isNotEmpty) 'Normal: $normalText',
+      if (abnormalText.isNotEmpty) 'Abnormal/Positive (L/R): $abnormalText',
+    ];
+    return parts.join(' | ');
+  }
+
   String _buildRefusalStatement() {
     if (_selectedRefusalTypes.isEmpty) return '';
     final subject =
@@ -2202,6 +2235,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
         rawSymptoms.toLowerCase().startsWith('built from local standing template')
             ? ''
             : rawSymptoms;
+    final headToToeSummary = _formatHeadToToeSummary(o.secondarySurvey);
 
     final liveAlerts = ClinicalSafetyService.auditOrderBeforePrint(
         orderSet: o, weightKg: _weightKg, egfrMlMin: _egfrMlMin);
@@ -2527,6 +2561,14 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             fontWeight: FontWeight.w700, fontSize: 12)),
                     Text(
                         'S: $displaySymptoms | A: ${o.secondarySurvey['allergies'] ?? 'NKDA'} | M: ${o.secondarySurvey['medications'] ?? ''} | P: ${o.secondarySurvey['past_history'] ?? ''} | L: ${o.secondarySurvey['last_meal'] ?? ''} | E: ${o.secondarySurvey['events'] ?? ''}'),
+                    if (headToToeSummary.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Head-to-Toe: $headToToeSummary',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
                     if (currentO2.trim().isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
