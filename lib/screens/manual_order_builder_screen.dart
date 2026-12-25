@@ -36,6 +36,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   late TextEditingController _pastHistoryCtrl;
   late TextEditingController _lastMealCtrl;
   late TextEditingController _eventsCtrl;
+  late TextEditingController _headToToeAbnormalCtrl;
 
   late TextEditingController _roomCtrl;
   late TextEditingController _dispositionCtrl;
@@ -60,6 +61,59 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
   late TextEditingController _wofCtrl;
 
   List<CustomMedication> _medBank = [];
+
+  // WHO Primary Survey & GCS state
+  final Set<String> _whoChecks = {};
+  int _gcsEye = 4;
+  int _gcsVerbal = 5;
+  int _gcsMotor = 6;
+  bool _gcsQualified = false;
+
+  // Head-to-Toe state (after SAMPLE)
+  final Set<String> _normalSystems = {};
+
+  static const Map<String, List<String>> _whoPrimaryOptions = {
+    'A': [
+      'Patent airway',
+      'Threatened / obstructed airway',
+      'Adjunct / ETT in place',
+    ],
+    'B': [
+      'Normal work of breathing',
+      'Tachypnea / distress',
+      'SpO2 < 94% / abnormal breath sounds',
+    ],
+    'C': [
+      'Strong pulses / warm perfusion',
+      'Shock / poor perfusion',
+      'Active bleeding',
+    ],
+    'D': [
+      'Alert (A)',
+      'Voice (V)',
+      'Pain (P)',
+      'Unresponsive (U)',
+      'Focal deficit / seizure',
+    ],
+    'E': [
+      'Exposed & temperature controlled',
+      'Fever / hypothermia noted',
+    ],
+  };
+
+  static const List<(String, String)> _headToToeSystems = [
+    ('general', 'General'),
+    ('neuro', 'Neuro/Psych'),
+    ('heent', 'HEENT'),
+    ('neck_cspine', 'Neck/C-spine'),
+    ('respiratory', 'Respiratory'),
+    ('cardiac', 'Cardiac'),
+    ('abdomen', 'Abdomen'),
+    ('pelvis', 'Pelvis'),
+    ('gu_rectal', 'GU/Rectal'),
+    ('msk', 'MSK'),
+    ('skin', 'Skin'),
+  ];
 
   List<_LabUnit> _labUnitOrder = [
     _LabUnit.poct,
@@ -241,6 +295,26 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     _pastHistoryCtrl = _textCtrl(secondary['past_history']);
     _lastMealCtrl = _textCtrl(secondary['last_meal']);
     _eventsCtrl = _textCtrl(secondary['events']);
+    _headToToeAbnormalCtrl = _textCtrl(secondary['head_to_toe_abnormal']);
+
+    _whoChecks.addAll(
+      (secondary['who_primary_checks'] ?? '')
+          .toString()
+          .split('|')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty),
+    );
+    _normalSystems.addAll(
+      (secondary['head_to_toe_normal_systems'] ?? '')
+          .toString()
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty),
+    );
+    _gcsEye = int.tryParse((secondary['gcs_e'] ?? '4').toString()) ?? 4;
+    _gcsVerbal = int.tryParse((secondary['gcs_v'] ?? '5').toString()) ?? 5;
+    _gcsMotor = int.tryParse((secondary['gcs_m'] ?? '6').toString()) ?? 6;
+    _gcsQualified = (secondary['gcs_qualified'] ?? 'false').toString() == 'true';
 
     _roomCtrl = _textCtrl(admission['room']);
     _dispositionCtrl = _textCtrl(admission['disposition'], fallback: 'Admit');
@@ -282,6 +356,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
       _pastHistoryCtrl,
       _lastMealCtrl,
       _eventsCtrl,
+      _headToToeAbnormalCtrl,
       _roomCtrl,
       _dispositionCtrl,
       _serviceCtrl,
@@ -303,6 +378,63 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     _statSearchFocus.dispose();
     _maintSearchFocus.dispose();
     super.dispose();
+  }
+
+  void _appendChipToField(TextEditingController ctrl, String label) {
+    final current = ctrl.text.trim();
+    if (current.isEmpty) {
+      ctrl.text = label;
+      return;
+    }
+    final parts = current
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (parts.any((p) => p.toLowerCase() == label.toLowerCase())) {
+      parts.removeWhere((p) => p.toLowerCase() == label.toLowerCase());
+      ctrl.text = parts.join(', ');
+    } else {
+      parts.add(label);
+      ctrl.text = parts.join(', ');
+    }
+  }
+
+  void _toggleWhoCheck(String letter, String item) {
+    setState(() {
+      if (_whoChecks.contains(item)) {
+        _whoChecks.remove(item);
+      } else {
+        _whoChecks.add(item);
+      }
+      final targetCtrl = switch (letter) {
+        'A' => _airwayCtrl,
+        'B' => _breathingCtrl,
+        'C' => _circulationCtrl,
+        'D' => _disabilityCtrl,
+        _ => _exposureCtrl,
+      };
+      _appendChipToField(targetCtrl, item);
+    });
+  }
+
+  void _updateGcs({int? eye, int? verbal, int? motor, bool? qualified}) {
+    setState(() {
+      if (eye != null) _gcsEye = eye;
+      if (verbal != null) _gcsVerbal = verbal;
+      if (motor != null) _gcsMotor = motor;
+      if (qualified != null) _gcsQualified = qualified;
+      final total = _gcsEye + _gcsVerbal + _gcsMotor;
+      final qTag = _gcsQualified ? '*' : '';
+      final gcsSummary =
+          'GCS $total/15$qTag (E$_gcsEye V$_gcsVerbal M$_gcsMotor)';
+      final current = _disabilityCtrl.text.trim();
+      if (current.isEmpty || current.startsWith('GCS ')) {
+        _disabilityCtrl.text = gcsSummary;
+      } else if (!current.contains('GCS ')) {
+        _disabilityCtrl.text = '$current; $gcsSummary';
+      }
+    });
   }
 
   Future<void> _loadMedBank() async {
@@ -800,6 +932,15 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     updated.secondarySurvey['past_history'] = _pastHistoryCtrl.text.trim();
     updated.secondarySurvey['last_meal'] = _lastMealCtrl.text.trim();
     updated.secondarySurvey['events'] = _eventsCtrl.text.trim();
+    updated.secondarySurvey['who_primary_checks'] = _whoChecks.join('|');
+    updated.secondarySurvey['gcs_e'] = _gcsEye.toString();
+    updated.secondarySurvey['gcs_v'] = _gcsVerbal.toString();
+    updated.secondarySurvey['gcs_m'] = _gcsMotor.toString();
+    updated.secondarySurvey['gcs_qualified'] = _gcsQualified.toString();
+    updated.secondarySurvey['head_to_toe_normal_systems'] =
+        _normalSystems.join(',');
+    updated.secondarySurvey['head_to_toe_abnormal'] =
+        _headToToeAbnormalCtrl.text.trim();
 
     updated.admission['room'] = _roomCtrl.text.trim();
     updated.admission['disposition'] = _dispositionCtrl.text.trim();
@@ -811,6 +952,195 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
     updated.nursing['activity'] = _activityCtrl.text.trim();
 
     Navigator.pop(context, updated);
+  }
+
+  Widget _buildWhoLetterField(
+    String letter,
+    String label,
+    TextEditingController ctrl,
+  ) {
+    final options = _whoPrimaryOptions[letter] ?? const <String>[];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: ctrl,
+            decoration: InputDecoration(
+              labelText: '$letter — $label',
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: options.map((opt) {
+              final selected = _whoChecks.contains(opt);
+              return FilterChip(
+                visualDensity: VisualDensity.compact,
+                label: Text(opt, style: const TextStyle(fontSize: 11)),
+                selected: selected,
+                selectedColor: ClinicalColors.normalGreen.withOpacity(0.16),
+                onSelected: (_) => _toggleWhoCheck(letter, opt),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGcsCard() {
+    final total = _gcsEye + _gcsVerbal + _gcsMotor;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: ClinicalColors.subtleBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'GCS Score: $total/15${_gcsQualified ? " (Qualified*)" : ""}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+              ),
+              const Spacer(),
+              FilterChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text(
+                  'Qualified GCS (sedated/intubated/eye-closed)',
+                  style: TextStyle(fontSize: 10.5),
+                ),
+                selected: _gcsQualified,
+                onSelected: (v) => _updateGcs(qualified: v),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<int>(
+                  value: _gcsEye,
+                  isDense: true,
+                  decoration:
+                      const InputDecoration(labelText: 'Eye (E)', isDense: true),
+                  items: const [
+                    DropdownMenuItem(value: 4, child: Text('4 - Spont')),
+                    DropdownMenuItem(value: 3, child: Text('3 - Voice')),
+                    DropdownMenuItem(value: 2, child: Text('2 - Pain')),
+                    DropdownMenuItem(value: 1, child: Text('1 - None')),
+                  ],
+                  onChanged: (v) => _updateGcs(eye: v),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: DropdownButtonFormField<int>(
+                  value: _gcsVerbal,
+                  isDense: true,
+                  decoration: const InputDecoration(
+                      labelText: 'Verbal (V)', isDense: true),
+                  items: const [
+                    DropdownMenuItem(value: 5, child: Text('5 - Oriented')),
+                    DropdownMenuItem(value: 4, child: Text('4 - Confused')),
+                    DropdownMenuItem(value: 3, child: Text('3 - Words')),
+                    DropdownMenuItem(value: 2, child: Text('2 - Sounds')),
+                    DropdownMenuItem(value: 1, child: Text('1 - None')),
+                  ],
+                  onChanged: (v) => _updateGcs(verbal: v),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: DropdownButtonFormField<int>(
+                  value: _gcsMotor,
+                  isDense: true,
+                  decoration: const InputDecoration(
+                      labelText: 'Motor (M)', isDense: true),
+                  items: const [
+                    DropdownMenuItem(value: 6, child: Text('6 - Obeys')),
+                    DropdownMenuItem(value: 5, child: Text('5 - Localize')),
+                    DropdownMenuItem(value: 4, child: Text('4 - Withdraw')),
+                    DropdownMenuItem(value: 3, child: Text('3 - Flexion')),
+                    DropdownMenuItem(value: 2, child: Text('2 - Extens')),
+                    DropdownMenuItem(value: 1, child: Text('1 - None')),
+                  ],
+                  onChanged: (v) => _updateGcs(motor: v),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeadToToeCard() {
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: ClinicalColors.subtleBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Head-to-Toe Assessment (after SAMPLE)',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Tick normal systems only after full exam; document positive/abnormal findings with L/R side.',
+            style: TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: _headToToeSystems.map((entry) {
+              final (key, label) = entry;
+              final checked = _normalSystems.contains(key);
+              return FilterChip(
+                visualDensity: VisualDensity.compact,
+                label: Text('$label (N)', style: const TextStyle(fontSize: 11)),
+                selected: checked,
+                selectedColor: ClinicalColors.normalGreen.withOpacity(0.16),
+                onSelected: (_) => setState(() {
+                  if (checked) {
+                    _normalSystems.remove(key);
+                  } else {
+                    _normalSystems.add(key);
+                  }
+                }),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _headToToeAbnormalCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Abnormal / Positive Head-to-Toe Findings (L/R)',
+              isDense: true,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildGroupedLabsCard() {
@@ -1300,39 +1630,17 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
             ),
           ),
           _BuilderCard(
-            title: '2. PRIMARY & SECONDARY SURVEY (ABCDE & SAMPLE)',
+            title: '2. PRIMARY & SECONDARY SURVEY (WHO ABCDE + SAMPLE & HEAD-TO-TOE)',
             accent: ClinicalColors.inkPrimary,
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
-                  controller: _airwayCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'A — Airway', isDense: true),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _breathingCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'B — Breathing', isDense: true),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _circulationCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'C — Circulation', isDense: true),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _disabilityCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'D — Disability', isDense: true),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _exposureCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'E — Exposure', isDense: true),
-                ),
+                _buildWhoLetterField('A', 'Airway', _airwayCtrl),
+                _buildWhoLetterField('B', 'Breathing', _breathingCtrl),
+                _buildWhoLetterField('C', 'Circulation', _circulationCtrl),
+                _buildWhoLetterField('D', 'Disability', _disabilityCtrl),
+                _buildGcsCard(),
+                _buildWhoLetterField('E', 'Exposure', _exposureCtrl),
                 const Divider(height: 16),
                 TextField(
                   controller: _symptomsCtrl,
@@ -1378,6 +1686,7 @@ class _ManualOrderBuilderScreenState extends State<ManualOrderBuilderScreen> {
                       labelText: 'E — Events Leading to Presentation',
                       isDense: true),
                 ),
+                _buildHeadToToeCard(),
               ],
             ),
           ),
