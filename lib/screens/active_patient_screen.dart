@@ -54,6 +54,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
   final _medSearchCtrl = TextEditingController();
   final _medSearchFocus = FocusNode();
   final _reassessmentCtrl = TextEditingController();
+  final _o2Ctrl = TextEditingController();
   late TextEditingController _informedDrCtrl;
   late TextEditingController _informedTimeCtrl;
 
@@ -101,7 +102,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     'High-risk trauma',
   ];
   static const _quickO2Checkboxes = [
-    'Room Air (NC if SpO2 < 94%)',
+    'Room Air (O2 ONLY if SpO2 < 94%)',
     'O2 via Nasal Cannula 2-4 LPM',
     'O2 via Face Mask 6-10 LPM',
     'O2 via NRBM 10-15 LPM',
@@ -203,6 +204,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
             : widget.orderSet!.attendingInformedTime);
     _reassessmentCtrl.text = widget.orderSet?.reassessmentNote ?? '';
     _coMgmtCtrl.text = widget.orderSet?.coManagement ?? '';
+    _o2Ctrl.text = widget.orderSet?.nursing['o2_support'] ?? '';
     _loadPhysicianProfile();
     _loadMedBank();
     _syncFromSavedPatientIfAny();
@@ -232,6 +234,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
       _specialOrderFreeCtrl,
       _medSearchCtrl,
       _reassessmentCtrl,
+      _o2Ctrl,
       _informedDrCtrl,
       _informedTimeCtrl,
       _cpapPeepCtrl,
@@ -267,7 +270,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     super.didUpdateWidget(oldWidget);
     _loadMedBank();
     if (widget.savedPatientOrder != oldWidget.savedPatientOrder ||
-        widget.orderSet?.id != oldWidget.orderSet?.id) {
+        widget.orderSet?.id != oldWidget.orderSet?.id ||
+        widget.orderSet?.nursing['o2_support'] !=
+            oldWidget.orderSet?.nursing['o2_support']) {
       _syncFromSavedPatientIfAny();
     }
   }
@@ -867,6 +872,11 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
         : o!.attendingInformedTime;
     _reassessmentCtrl.text = o?.reassessmentNote ?? '';
     _coMgmtCtrl.text = o?.coManagement ?? '';
+
+    final o2Text = o?.nursing['o2_support'] ?? '';
+    if (_o2Ctrl.text != o2Text) {
+      _o2Ctrl.text = o2Text;
+    }
   }
 
   void _syncHeaderAdmissionFields() {
@@ -941,6 +951,7 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     );
     synced.admission['room'] = _roomCtrl.text.trim();
     synced.admission['disposition'] = _dispositionCtrl.text.trim();
+    synced.nursing['o2_support'] = _o2Ctrl.text.trim();
     synced.secondarySurvey['previous_labs'] = _prevLabsCtrl.text.trim();
     synced.secondarySurvey['refusal_types'] = _selectedRefusalTypes.join(',');
     synced.secondarySurvey['refusal_note'] = _refusalNoteCtrl.text.trim();
@@ -1052,27 +1063,31 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     }
     final updated = widget.orderSet!.copyWith();
     _forIntubation = false;
+    final String composed;
     if (item == 'CPAP') {
-      updated.nursing['o2_support'] = _composeCpapOrder();
+      composed = _composeCpapOrder();
     } else if (item == 'BiPAP') {
-      updated.nursing['o2_support'] = _composeBipapOrder();
+      composed = _composeBipapOrder();
     } else if (item == 'Mechanical Ventilator') {
       _recalculateVentVtFromHeight();
-      updated.nursing['o2_support'] = _composeMechVentOrder();
+      composed = _composeMechVentOrder();
     } else {
-      updated.nursing['o2_support'] = item;
+      composed = item;
     }
+    updated.nursing['o2_support'] = composed;
+    _o2Ctrl.text = composed;
     widget.onOrderUpdated(updated);
   }
 
   void _syncRespiratorySettings(String modeType) {
     if (widget.orderSet == null) return;
     final updated = widget.orderSet!.copyWith();
-    if (modeType == 'CPAP') updated.nursing['o2_support'] = _composeCpapOrder();
-    if (modeType == 'BiPAP') updated.nursing['o2_support'] = _composeBipapOrder();
-    if (modeType == 'Mechanical Ventilator') {
-      updated.nursing['o2_support'] = _composeMechVentOrder();
-    }
+    String composed = updated.nursing['o2_support'] ?? '';
+    if (modeType == 'CPAP') composed = _composeCpapOrder();
+    if (modeType == 'BiPAP') composed = _composeBipapOrder();
+    if (modeType == 'Mechanical Ventilator') composed = _composeMechVentOrder();
+    updated.nursing['o2_support'] = composed;
+    _o2Ctrl.text = composed;
     widget.onOrderUpdated(updated);
   }
 
@@ -1478,8 +1493,10 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     final ibwTag = ibw != null
         ? ' [IBW ${ibw.toStringAsFixed(1)} kg @ ${_cleanNumber(modalMlPerKg)} mL/kg]'
         : '';
-    updated.nursing['o2_support'] =
+    final intubO2 =
         'Intubation -> Mechanical Ventilator ($intubVentMode, Vt ${intubVtCtrl.text.trim()} mL$ibwTag, RR ${intubRrCtrl.text.trim()}/min, FiO2 ${intubFio2Ctrl.text.trim()}%, PEEP ${intubPeepCtrl.text.trim()} cmH2O, target SpO2 92-96%)';
+    updated.nursing['o2_support'] = intubO2;
+    _o2Ctrl.text = intubO2;
     updated.nursing['vitals'] =
         'Continuous ECG, SpO2, Waveform ETCO2; VS & Neuro (GCS, pupils) q15m x 1h, q30m x 2h, then q1h once stable; Strict Hourly I&O';
 
@@ -2363,6 +2380,8 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                         if (s.isNotEmpty && !s.contains('______')) {
                           _admittingDrCtrl.text = s;
                         }
+                        final o2Sync = edited.nursing['o2_support'] ?? '';
+                        if (o2Sync.isNotEmpty) _o2Ctrl.text = o2Sync;
                         _decodeLabUnitOverrides(
                             (edited.secondarySurvey['lab_unit_overrides'] ??
                                     '')
@@ -2508,6 +2527,14 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             fontWeight: FontWeight.w700, fontSize: 12)),
                     Text(
                         'S: $displaySymptoms | A: ${o.secondarySurvey['allergies'] ?? 'NKDA'} | M: ${o.secondarySurvey['medications'] ?? ''} | P: ${o.secondarySurvey['past_history'] ?? ''} | L: ${o.secondarySurvey['last_meal'] ?? ''} | E: ${o.secondarySurvey['events'] ?? ''}'),
+                    if (currentO2.trim().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'O2 Support: $currentO2',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
                     const Divider(height: 14),
                     const Text('3. Previous Laboratories and Imaging:',
                         style: TextStyle(
@@ -2610,8 +2637,9 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                       runSpacing: 4,
                       children: _quickO2Checkboxes.map((opt) {
                         final lowerO2 = currentO2.toLowerCase();
-                        final selected = (opt == 'CPAP' &&
-                                lowerO2.startsWith('cpap')) ||
+                        final selected = (opt.startsWith('Room Air') &&
+                                lowerO2.startsWith('room air')) ||
+                            (opt == 'CPAP' && lowerO2.startsWith('cpap')) ||
                             (opt == 'BiPAP' && lowerO2.startsWith('bipap')) ||
                             (opt == 'Mechanical Ventilator' &&
                                 lowerO2.startsWith('mechanical ventilator')) ||
@@ -2633,6 +2661,19 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                           onSelected: (_) => _selectO2Checkbox(opt),
                         );
                       }).toList(),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _o2Ctrl,
+                      decoration: const InputDecoration(
+                        labelText: 'O2 Support Order Line',
+                        isDense: true,
+                      ),
+                      onChanged: (val) {
+                        final updated = o.copyWith();
+                        updated.nursing['o2_support'] = val;
+                        widget.onOrderUpdated(updated);
+                      },
                     ),
                     _buildRespiratorySettingsBox(currentO2),
                     const SizedBox(height: 8),
