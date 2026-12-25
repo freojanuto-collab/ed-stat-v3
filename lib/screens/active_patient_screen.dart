@@ -640,6 +640,53 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     ];
   }
 
+  Future<void> _editOrderLineDialog({
+    required String title,
+    required String initialValue,
+    required ValueChanged<String> onSave,
+  }) async {
+    final ctrl = TextEditingController(text: initialValue);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        content: SizedBox(
+          width: 540,
+          child: TextField(
+            controller: ctrl,
+            maxLines: 3,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: "Doctor's Order / SIG Line",
+              isDense: true,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: ClinicalColors.normalGreen,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Save Line'),
+          ),
+        ],
+      ),
+    );
+
+    final nextText = ctrl.text.trim();
+    ctrl.dispose();
+    if (saved == true && mounted && nextText.isNotEmpty) {
+      onSave(nextText);
+    }
+  }
+
   String _labKey(String lab) => lab.trim().toUpperCase();
 
   String _encodeLabUnitOverrides() {
@@ -1869,27 +1916,59 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
     );
   }
 
-  Widget _buildOrderLineList(List<MapEntry<int, String>> entries,
-      String Function(String) w, void Function(int) onRemove,
-      {bool stripTag = false, bool bold = false}) {
+  Widget _buildOrderLineList(
+    List<MapEntry<int, String>> entries,
+    String Function(String) w,
+    void Function(int) onRemove, {
+    void Function(int index, String newValue)? onEdit,
+    String editTitle = 'Edit Order Line',
+    bool stripTag = false,
+    bool bold = false,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: entries
-          .map((e) => Row(children: [
-                Expanded(
+          .map((e) => Row(
+                children: [
+                  Expanded(
                     child: Padding(
-                        padding: const EdgeInsets.only(top: 3),
-                        child: Text(
-                            '• ${w(stripTag ? _stripOrderTag(e.value) : e.value)}',
-                            style: TextStyle(
-                                fontWeight: bold
-                                    ? FontWeight.w600
-                                    : FontWeight.normal)))),
-                IconButton(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        '• ${w(stripTag ? _stripOrderTag(e.value) : e.value)}',
+                        style: TextStyle(
+                          fontWeight: bold ? FontWeight.w600 : FontWeight.normal,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (onEdit != null)
+                    IconButton(
+                      tooltip: 'Edit order line',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.edit_outlined, size: 15),
+                      onPressed: () => _editOrderLineDialog(
+                        title: editTitle,
+                        initialValue:
+                            stripTag ? _stripOrderTag(e.value) : e.value,
+                        onSave: (updatedLine) {
+                          final upper = e.value.toUpperCase();
+                          final finalLine = stripTag && upper.startsWith('RSI:')
+                              ? 'RSI: $updatedLine'
+                              : stripTag && upper.startsWith('POST-INTUB:')
+                                  ? 'POST-INTUB: $updatedLine'
+                                  : updatedLine;
+                          onEdit(e.key, finalLine);
+                        },
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: 'Remove order line',
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.close, size: 15),
-                    onPressed: () => onRemove(e.key)),
-              ]))
+                    onPressed: () => onRemove(e.key),
+                  ),
+                ],
+              ))
           .toList(),
     );
   }
@@ -2618,11 +2697,23 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                 _MinimalSectionCard(
                   title: 'RAPID SEQUENCE INTUBATION (RSI) MEDICATIONS',
                   accent: ClinicalColors.emergencyRed,
-                  child: _buildOrderLineList(rsiEntries, w, (idx) {
-                    final u = o.copyWith();
-                    u.statMedications.removeAt(idx);
-                    widget.onOrderUpdated(u);
-                  }, stripTag: true, bold: true),
+                  child: _buildOrderLineList(
+                    rsiEntries,
+                    w,
+                    (idx) {
+                      final u = o.copyWith();
+                      u.statMedications.removeAt(idx);
+                      widget.onOrderUpdated(u);
+                    },
+                    editTitle: 'Edit RSI Medication Order',
+                    onEdit: (idx, newLine) {
+                      final u = o.copyWith();
+                      u.statMedications[idx] = newLine;
+                      widget.onOrderUpdated(u);
+                    },
+                    stripTag: true,
+                    bold: true,
+                  ),
                 ),
               if (postIntubMedEntries.isNotEmpty ||
                   postIntubCareEntries.isNotEmpty)
@@ -2633,17 +2724,39 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (postIntubCareEntries.isNotEmpty)
-                        _buildOrderLineList(postIntubCareEntries, w, (idx) {
-                          final u = o.copyWith();
-                          u.specialOrders.removeAt(idx);
-                          widget.onOrderUpdated(u);
-                        }, stripTag: true),
+                        _buildOrderLineList(
+                          postIntubCareEntries,
+                          w,
+                          (idx) {
+                            final u = o.copyWith();
+                            u.specialOrders.removeAt(idx);
+                            widget.onOrderUpdated(u);
+                          },
+                          editTitle: 'Edit Post-Intubation Care Order',
+                          onEdit: (idx, newLine) {
+                            final u = o.copyWith();
+                            u.specialOrders[idx] = newLine;
+                            widget.onOrderUpdated(u);
+                          },
+                          stripTag: true,
+                        ),
                       if (postIntubMedEntries.isNotEmpty)
-                        _buildOrderLineList(postIntubMedEntries, w, (idx) {
-                          final u = o.copyWith();
-                          u.maintenanceMedications.removeAt(idx);
-                          widget.onOrderUpdated(u);
-                        }, stripTag: true),
+                        _buildOrderLineList(
+                          postIntubMedEntries,
+                          w,
+                          (idx) {
+                            final u = o.copyWith();
+                            u.maintenanceMedications.removeAt(idx);
+                            widget.onOrderUpdated(u);
+                          },
+                          editTitle: 'Edit Post-Intubation Medication Order',
+                          onEdit: (idx, newLine) {
+                            final u = o.copyWith();
+                            u.maintenanceMedications[idx] = newLine;
+                            widget.onOrderUpdated(u);
+                          },
+                          stripTag: true,
+                        ),
                     ],
                   ),
                 ),
@@ -2660,11 +2773,21 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             fontWeight: FontWeight.w700,
                             fontSize: 12.5,
                             color: ClinicalColors.emergencyRed)),
-                    _buildOrderLineList(generalStatEntries, w, (idx) {
-                      final u = o.copyWith();
-                      u.statMedications.removeAt(idx);
-                      widget.onOrderUpdated(u);
-                    }),
+                    _buildOrderLineList(
+                      generalStatEntries,
+                      w,
+                      (idx) {
+                        final u = o.copyWith();
+                        u.statMedications.removeAt(idx);
+                        widget.onOrderUpdated(u);
+                      },
+                      editTitle: 'Edit STAT Medication Order',
+                      onEdit: (idx, newLine) {
+                        final u = o.copyWith();
+                        u.statMedications[idx] = newLine;
+                        widget.onOrderUpdated(u);
+                      },
+                    ),
                     const SizedBox(height: 8),
                     const Text('IV Fluids & Maintenance Medications:',
                         style: TextStyle(
@@ -2672,16 +2795,35 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                             fontSize: 12.5,
                             color: ClinicalColors.normalGreen)),
                     _buildOrderLineList(
-                        o.ivFluids.asMap().entries.toList(), w, (idx) {
-                      final u = o.copyWith();
-                      u.ivFluids.removeAt(idx);
-                      widget.onOrderUpdated(u);
-                    }),
-                    _buildOrderLineList(generalMaintEntries, w, (idx) {
-                      final u = o.copyWith();
-                      u.maintenanceMedications.removeAt(idx);
-                      widget.onOrderUpdated(u);
-                    }),
+                      o.ivFluids.asMap().entries.toList(),
+                      w,
+                      (idx) {
+                        final u = o.copyWith();
+                        u.ivFluids.removeAt(idx);
+                        widget.onOrderUpdated(u);
+                      },
+                      editTitle: 'Edit IV Fluid Order',
+                      onEdit: (idx, newLine) {
+                        final u = o.copyWith();
+                        u.ivFluids[idx] = newLine;
+                        widget.onOrderUpdated(u);
+                      },
+                    ),
+                    _buildOrderLineList(
+                      generalMaintEntries,
+                      w,
+                      (idx) {
+                        final u = o.copyWith();
+                        u.maintenanceMedications.removeAt(idx);
+                        widget.onOrderUpdated(u);
+                      },
+                      editTitle: 'Edit Maintenance Medication Order',
+                      onEdit: (idx, newLine) {
+                        final u = o.copyWith();
+                        u.maintenanceMedications[idx] = newLine;
+                        widget.onOrderUpdated(u);
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -2705,11 +2847,21 @@ class _ActivePatientScreenState extends State<ActivePatientScreen>
                           child: const Text('+ Add')),
                     ]),
                     const SizedBox(height: 8),
-                    _buildOrderLineList(generalSpecialEntries, w, (idx) {
-                      final u = o.copyWith();
-                      u.specialOrders.removeAt(idx);
-                      widget.onOrderUpdated(u);
-                    }),
+                    _buildOrderLineList(
+                      generalSpecialEntries,
+                      w,
+                      (idx) {
+                        final u = o.copyWith();
+                        u.specialOrders.removeAt(idx);
+                        widget.onOrderUpdated(u);
+                      },
+                      editTitle: 'Edit Special Order',
+                      onEdit: (idx, newLine) {
+                        final u = o.copyWith();
+                        u.specialOrders[idx] = newLine;
+                        widget.onOrderUpdated(u);
+                      },
+                    ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _reassessmentCtrl,
